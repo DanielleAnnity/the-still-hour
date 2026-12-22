@@ -1,0 +1,765 @@
+// props.js: the room's objects, each a function that paints it at a given place and size, so the
+// same clock, chart, dial and keypad are drawn small in the room and large in their close-ups.
+
+import { CARD_HOLES, CLOCK_TIME, SOUNDINGS, coastX } from './puzzles.js';
+import { FONT, brass, contactShadow, glow, grain, seeded, shade, woodPanel } from './paint.js';
+
+const TAU = Math.PI * 2;
+
+/** The stopped wall clock: Arabic numerals 1 to 12, short and long hands, a red second hand. */
+export function drawClock(ctx, cx, cy, r, detail = 1) {
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,0.6)';
+  ctx.shadowBlur = 14 * detail;
+  ctx.shadowOffsetX = -6 * detail;
+  ctx.shadowOffsetY = 6 * detail;
+  const caseG = ctx.createRadialGradient(cx - r * 0.3, cy - r * 0.3, r * 0.2, cx, cy, r * 1.22);
+  caseG.addColorStop(0, '#5b3a22');
+  caseG.addColorStop(1, '#22130a');
+  ctx.fillStyle = caseG;
+  ctx.beginPath();
+  ctx.arc(cx, cy, r * 1.2, 0, TAU);
+  ctx.fill();
+  ctx.restore();
+
+  ctx.fillStyle = brass(ctx, cx - r, cy - r, cx + r, cy + r, 0.9);
+  ctx.beginPath();
+  ctx.arc(cx, cy, r * 1.06, 0, TAU);
+  ctx.fill();
+
+  const face = ctx.createRadialGradient(cx - r * 0.2, cy - r * 0.25, r * 0.1, cx, cy, r);
+  face.addColorStop(0, '#efe3c4');
+  face.addColorStop(0.75, '#cdb98c');
+  face.addColorStop(1, '#8f7b52');
+  ctx.fillStyle = face;
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, TAU);
+  ctx.fill();
+  // damp foxing on the face
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, TAU);
+  ctx.clip();
+  const rand = seeded(77);
+  for (let i = 0; i < 7; i++) {
+    const sx = cx + (rand() - 0.5) * r * 1.6;
+    const sy = cy + (rand() - 0.5) * r * 1.6;
+    const sr = r * (0.08 + rand() * 0.22);
+    const g = ctx.createRadialGradient(sx, sy, 0, sx, sy, sr);
+    g.addColorStop(0, 'rgba(110,80,30,0.22)');
+    g.addColorStop(1, 'rgba(110,80,30,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(sx - sr, sy - sr, sr * 2, sr * 2);
+  }
+  ctx.restore();
+
+  // minute ticks
+  ctx.strokeStyle = '#2a1d10';
+  for (let i = 0; i < 60; i++) {
+    const a = (i / 60) * TAU;
+    const long = i % 5 === 0;
+    ctx.lineWidth = long ? Math.max(1.2, r * 0.03) : Math.max(0.6, r * 0.012);
+    const r0 = r * (long ? 0.86 : 0.9);
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.sin(a) * r0, cy - Math.cos(a) * r0);
+    ctx.lineTo(cx + Math.sin(a) * r * 0.96, cy - Math.cos(a) * r * 0.96);
+    ctx.stroke();
+  }
+  ctx.fillStyle = '#20150a';
+  ctx.font = `600 ${Math.round(r * 0.2)}px ${FONT.serif}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  for (let n = 1; n <= 12; n++) {
+    const a = (n / 12) * TAU;
+    ctx.fillText(String(n), cx + Math.sin(a) * r * 0.7, cy - Math.cos(a) * r * 0.7 + r * 0.01);
+  }
+  if (detail > 1.5) {
+    ctx.font = `italic ${Math.round(r * 0.075)}px ${FONT.serif}`;
+    ctx.fillStyle = 'rgba(40,25,10,0.8)';
+    ctx.fillText('VARROW \u00b7 GULL ROCK', cx, cy + r * 0.36);
+  }
+
+  const { h, m, s } = CLOCK_TIME;
+  hand(ctx, cx, cy, ((h % 12) + m / 60) / 12, r * 0.48, r * 0.075, '#1b120a', r * 0.1);
+  hand(ctx, cx, cy, (m + s / 60) / 60, r * 0.8, r * 0.05, '#1b120a', r * 0.12);
+  hand(ctx, cx, cy, s / 60, r * 0.88, r * 0.018, '#a5221a', r * 0.22);
+  ctx.fillStyle = brass(ctx, cx - r * 0.08, cy - r * 0.08, cx + r * 0.08, cy + r * 0.08);
+  ctx.beginPath();
+  ctx.arc(cx, cy, r * 0.07, 0, TAU);
+  ctx.fill();
+
+  // glass
+  const sheen = ctx.createLinearGradient(cx - r, cy - r, cx + r * 0.3, cy + r * 0.3);
+  sheen.addColorStop(0, 'rgba(255,255,255,0.22)');
+  sheen.addColorStop(0.45, 'rgba(255,255,255,0.02)');
+  sheen.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = sheen;
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, TAU);
+  ctx.fill();
+}
+
+function hand(ctx, cx, cy, turn, len, width, color, tail) {
+  const a = turn * TAU;
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(a);
+  ctx.fillStyle = color;
+  ctx.shadowColor = 'rgba(0,0,0,0.35)';
+  ctx.shadowBlur = width * 1.5;
+  ctx.shadowOffsetX = width * 0.6;
+  ctx.shadowOffsetY = width * 0.6;
+  ctx.beginPath();
+  ctx.moveTo(-width / 2, tail);
+  ctx.lineTo(-width / 2, -len * 0.82);
+  ctx.lineTo(0, -len);
+  ctx.lineTo(width / 2, -len * 0.82);
+  ctx.lineTo(width / 2, tail);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+/** The framed sea chart, its coast, its lighthouse, and every depth sounding; the card on top if laid. */
+export function drawChart(ctx, x, y, w, h, opts = {}) {
+  const frame = Math.max(6, w * 0.035);
+  const fs = opts.fontSize ?? Math.max(7, h * 0.05);
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,0.6)';
+  ctx.shadowBlur = 12;
+  ctx.shadowOffsetX = -6;
+  ctx.shadowOffsetY = 6;
+  ctx.fillStyle = '#2b1a0e';
+  ctx.fillRect(x, y, w, h);
+  ctx.restore();
+  woodPanel(ctx, x, y, w, h, '#3a2414', 31, false);
+  const ix = x + frame;
+  const iy = y + frame;
+  const iw = w - frame * 2;
+  const ih = h - frame * 2;
+  const paper = ctx.createLinearGradient(ix, iy, ix + iw, iy + ih);
+  paper.addColorStop(0, '#ddcda2');
+  paper.addColorStop(1, '#b49c6c');
+  ctx.fillStyle = paper;
+  ctx.fillRect(ix, iy, iw, ih);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(ix, iy, iw, ih);
+  ctx.clip();
+  const X = (u) => ix + u * iw;
+  const Y = (v) => iy + v * ih;
+
+  // depth contour, then land
+  ctx.strokeStyle = 'rgba(60,90,110,0.45)';
+  ctx.setLineDash([fs * 0.4, fs * 0.3]);
+  ctx.lineWidth = Math.max(0.7, fs * 0.08);
+  ctx.beginPath();
+  for (let v = 0; v <= 1.001; v += 0.02) ctx.lineTo(X(coastX(v) + 0.06), Y(v));
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.beginPath();
+  ctx.moveTo(X(0), Y(0));
+  for (let v = 0; v <= 1.001; v += 0.01) ctx.lineTo(X(coastX(v)), Y(v));
+  ctx.lineTo(X(0), Y(1));
+  ctx.closePath();
+  ctx.fillStyle = '#c3a66a';
+  ctx.fill();
+  ctx.strokeStyle = '#4a321a';
+  ctx.lineWidth = Math.max(1, fs * 0.14);
+  ctx.stroke();
+  ctx.save();
+  ctx.clip();
+  ctx.strokeStyle = 'rgba(80,55,25,0.35)';
+  ctx.lineWidth = Math.max(0.5, fs * 0.06);
+  for (let k = -ih; k < iw; k += fs * 0.6) {
+    ctx.beginPath();
+    ctx.moveTo(ix + k, iy);
+    ctx.lineTo(ix + k + ih, iy + ih);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // Gull Rock light on the headland: a magenta flare, and the wreck below it
+  const lx = X(coastX(0.52) - 0.015);
+  const ly = Y(0.52);
+  ctx.fillStyle = '#9b2a6a';
+  ctx.beginPath();
+  ctx.moveTo(lx, ly);
+  ctx.quadraticCurveTo(lx + fs * 1.6, ly - fs * 0.9, lx + fs * 2.2, ly - fs * 0.1);
+  ctx.quadraticCurveTo(lx + fs * 1.4, ly + fs * 0.4, lx, ly);
+  ctx.fill();
+  ctx.fillStyle = '#2a1a0c';
+  ctx.beginPath();
+  ctx.arc(lx, ly, fs * 0.22, 0, TAU);
+  ctx.fill();
+  ctx.font = `italic ${fs * 0.72}px ${FONT.serif}`;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('Gull Rock Lt.', X(0.015), Y(0.6));
+  const wx = X(coastX(0.58) + 0.03);
+  const wy = Y(0.585);
+  ctx.strokeStyle = '#2a1a0c';
+  ctx.lineWidth = Math.max(0.8, fs * 0.1);
+  ctx.beginPath();
+  ctx.moveTo(wx - fs * 0.6, wy);
+  ctx.lineTo(wx + fs * 0.6, wy);
+  ctx.moveTo(wx, wy - fs * 0.35);
+  ctx.lineTo(wx, wy + fs * 0.35);
+  ctx.moveTo(wx - fs * 0.3, wy - fs * 0.2);
+  ctx.lineTo(wx - fs * 0.3, wy + fs * 0.2);
+  ctx.moveTo(wx + fs * 0.3, wy - fs * 0.2);
+  ctx.lineTo(wx + fs * 0.3, wy + fs * 0.2);
+  ctx.stroke();
+
+  // compass rose
+  const rx = X(0.86);
+  const ry = Y(0.16);
+  const rr = fs * 1.7;
+  ctx.strokeStyle = 'rgba(60,40,20,0.8)';
+  ctx.lineWidth = Math.max(0.6, fs * 0.07);
+  ctx.beginPath();
+  ctx.arc(rx, ry, rr, 0, TAU);
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(60,40,20,0.85)';
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * TAU;
+    ctx.beginPath();
+    ctx.moveTo(rx + Math.sin(a) * rr * 1.15, ry - Math.cos(a) * rr * 1.15);
+    ctx.lineTo(rx + Math.sin(a + 0.6) * rr * 0.25, ry - Math.cos(a + 0.6) * rr * 0.25);
+    ctx.lineTo(rx + Math.sin(a - 0.6) * rr * 0.25, ry - Math.cos(a - 0.6) * rr * 0.25);
+    ctx.fill();
+  }
+
+  // soundings in fathoms
+  ctx.fillStyle = '#2c2218';
+  ctx.font = `italic ${fs}px ${FONT.serif}`;
+  ctx.textAlign = 'center';
+  for (const p of SOUNDINGS) ctx.fillText(p.v, X(p.x), Y(p.y));
+
+  if (opts.title !== false) {
+    ctx.font = `${fs * 0.62}px ${FONT.serif}`;
+    ctx.fillStyle = 'rgba(40,28,14,0.85)';
+    ctx.textAlign = 'right';
+    ctx.fillText('THE SOUND \u2014 soundings in fathoms', X(0.97), Y(0.95));
+  }
+  grain(ctx, ix, iy, iw, ih, 5, 0.12, Math.floor((iw * ih) / 90));
+  ctx.restore();
+
+  if (opts.cardLaid) drawPilotCard(ctx, ix, iy, iw, ih, fs, opts.highlight ?? 0);
+}
+
+/** The brass pilot card lying over the chart: four holes, each with its numeral. */
+function drawPilotCard(ctx, ix, iy, iw, ih, fs, highlight) {
+  const hr = Math.max(4, ih * 0.06);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(ix, iy, iw, ih);
+  for (const hole of CARD_HOLES) {
+    const hx = ix + hole.x * iw;
+    const hy = iy + hole.y * ih - fs * 0.32;
+    ctx.moveTo(hx + hr, hy);
+    ctx.arc(hx, hy, hr, 0, TAU);
+  }
+  ctx.shadowColor = 'rgba(0,0,0,0.7)';
+  ctx.shadowBlur = hr * 0.8;
+  ctx.fillStyle = brass(ctx, ix, iy, ix + iw, iy + ih, 0.82);
+  ctx.globalAlpha = 0.9;
+  ctx.fill('evenodd');
+  ctx.restore();
+  grain(ctx, ix, iy, iw, ih, 12, 0.1, Math.floor((iw * ih) / 140));
+  ctx.save();
+  ctx.font = `700 ${Math.max(7, fs * 0.95)}px ${FONT.serif}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  for (const hole of CARD_HOLES) {
+    const hx = ix + hole.x * iw;
+    const hy = iy + hole.y * ih - fs * 0.32;
+    ctx.strokeStyle = 'rgba(60,35,8,0.9)';
+    ctx.lineWidth = Math.max(1, hr * 0.12);
+    ctx.beginPath();
+    ctx.arc(hx, hy, hr * 1.05, 0, TAU);
+    ctx.stroke();
+    if (highlight > 0) {
+      ctx.strokeStyle = `rgba(255,230,160,${0.6 * highlight})`;
+      ctx.lineWidth = Math.max(1, hr * 0.16);
+      ctx.beginPath();
+      ctx.arc(hx, hy, hr * 1.2, 0, TAU);
+      ctx.stroke();
+    }
+    ctx.fillStyle = 'rgba(55,30,6,0.92)';
+    ctx.fillText(hole.numeral, hx - hr * 1.9, hy - hr * 0.9);
+  }
+  // rivets
+  ctx.fillStyle = 'rgba(60,35,10,0.8)';
+  for (const [u, v] of [[0.03, 0.05], [0.97, 0.05], [0.03, 0.95], [0.97, 0.95]]) {
+    ctx.beginPath();
+    ctx.arc(ix + u * iw, iy + v * ih, Math.max(1.5, hr * 0.18), 0, TAU);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+/** The chest's rotary dial, numbers 1 to 12 laid out like the clock face. */
+export function drawDial(ctx, cx, cy, r, shownTurns, opts = {}) {
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,0.6)';
+  ctx.shadowBlur = r * 0.3;
+  ctx.shadowOffsetX = -r * 0.08;
+  ctx.shadowOffsetY = r * 0.1;
+  ctx.fillStyle = brass(ctx, cx - r, cy - r, cx + r, cy + r, 0.85);
+  ctx.beginPath();
+  ctx.arc(cx, cy, r * 1.12, 0, TAU);
+  ctx.fill();
+  ctx.restore();
+  // knurled rim, turning with the dial
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate((-shownTurns / 12) * TAU);
+  ctx.strokeStyle = 'rgba(50,30,8,0.55)';
+  ctx.lineWidth = Math.max(0.6, r * 0.015);
+  for (let i = 0; i < 72; i++) {
+    const a = (i / 72) * TAU;
+    ctx.beginPath();
+    ctx.moveTo(Math.sin(a) * r * 0.98, -Math.cos(a) * r * 0.98);
+    ctx.lineTo(Math.sin(a) * r * 1.1, -Math.cos(a) * r * 1.1);
+    ctx.stroke();
+  }
+  const face = ctx.createRadialGradient(-r * 0.2, -r * 0.3, r * 0.1, 0, 0, r);
+  face.addColorStop(0, '#3c3326');
+  face.addColorStop(1, '#14100b');
+  ctx.fillStyle = face;
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.94, 0, TAU);
+  ctx.fill();
+  ctx.fillStyle = '#e9d39a';
+  ctx.font = `700 ${Math.round(r * 0.22)}px ${FONT.serif}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  for (let n = 1; n <= 12; n++) {
+    const a = (n / 12) * TAU;
+    ctx.save();
+    ctx.translate(Math.sin(a) * r * 0.72, -Math.cos(a) * r * 0.72);
+    ctx.rotate(a);
+    ctx.fillText(String(n), 0, 0);
+    ctx.restore();
+    ctx.strokeStyle = 'rgba(233,211,154,0.6)';
+    ctx.lineWidth = Math.max(0.6, r * 0.02);
+    ctx.beginPath();
+    ctx.moveTo(Math.sin(a + TAU / 24) * r * 0.86, -Math.cos(a + TAU / 24) * r * 0.86);
+    ctx.lineTo(Math.sin(a + TAU / 24) * r * 0.93, -Math.cos(a + TAU / 24) * r * 0.93);
+    ctx.stroke();
+  }
+  // the grip across the centre
+  ctx.fillStyle = brass(ctx, -r * 0.4, -r * 0.4, r * 0.4, r * 0.4);
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.34, 0, TAU);
+  ctx.fill();
+  ctx.fillStyle = brass(ctx, -r * 0.1, -r * 0.45, r * 0.1, r * 0.45, 0.8);
+  ctx.beginPath();
+  ctx.roundRect(-r * 0.09, -r * 0.42, r * 0.18, r * 0.84, r * 0.06);
+  ctx.fill();
+  ctx.restore();
+  // the fixed notch above
+  if (opts.notch !== false) {
+    ctx.fillStyle = opts.notchColor ?? '#f3dc9a';
+    ctx.strokeStyle = 'rgba(40,20,4,0.9)';
+    ctx.lineWidth = Math.max(1, r * 0.02);
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - r * 0.97);
+    ctx.lineTo(cx - r * 0.1, cy - r * 1.24);
+    ctx.lineTo(cx + r * 0.1, cy - r * 1.24);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
+}
+
+/** The sea chest on the floor: lid opens backwards by `open` (0..1). */
+export function drawChest(ctx, box, open, hasCard) {
+  const { x, w } = box;
+  const top = box.y;
+  const front = top + Math.round(box.h * 0.29);
+  const bottom = box.y + box.h;
+  contactShadow(ctx, x + w / 2 - 10, bottom - 2, w * 0.62, 20, 0.7);
+  // back edge of the lid
+  const bx0 = x + 20;
+  const bx1 = x + w - 20;
+  if (open > 0) {
+    // interior
+    ctx.fillStyle = '#120a05';
+    ctx.beginPath();
+    ctx.moveTo(bx0, top);
+    ctx.lineTo(bx1, top);
+    ctx.lineTo(x + w, front);
+    ctx.lineTo(x, front);
+    ctx.closePath();
+    ctx.fill();
+    if (hasCard) {
+      ctx.fillStyle = brass(ctx, x + w * 0.38, top + 12, x + w * 0.62, top + 34);
+      ctx.beginPath();
+      ctx.moveTo(x + w * 0.4, top + 12);
+      ctx.lineTo(x + w * 0.62, top + 14);
+      ctx.lineTo(x + w * 0.6, top + 34);
+      ctx.lineTo(x + w * 0.37, top + 32);
+      ctx.closePath();
+      ctx.fill();
+    }
+    // the lid standing up behind
+    const lift = 66 * open;
+    ctx.save();
+    woodLid(ctx, [bx0, top], [bx1, top], [bx1 + 6 * open, top - lift], [bx0 - 6 * open, top - lift], 0.72);
+    ctx.restore();
+  } else {
+    woodLid(ctx, [bx0, top], [bx1, top], [x + w, front], [x, front], 1);
+  }
+  // front face
+  woodPanel(ctx, x, front, w, bottom - front, '#4a2c17', 61, false);
+  ctx.strokeStyle = 'rgba(15,8,3,0.7)';
+  ctx.lineWidth = 2;
+  for (let i = 1; i < 4; i++) {
+    const py = front + ((bottom - front) * i) / 4;
+    ctx.beginPath();
+    ctx.moveTo(x, py);
+    ctx.lineTo(x + w, py);
+    ctx.stroke();
+  }
+  // iron straps and corners
+  ctx.fillStyle = '#1d1a17';
+  for (const sx of [x + w * 0.16, x + w * 0.84 - 16]) ctx.fillRect(sx, front, 16, bottom - front);
+  ctx.fillStyle = '#3d3934';
+  for (const sx of [x + w * 0.16, x + w * 0.84 - 16]) {
+    for (let k = 0; k < 4; k++) {
+      ctx.beginPath();
+      ctx.arc(sx + 8, front + 12 + k * ((bottom - front - 24) / 3), 2.4, 0, TAU);
+      ctx.fill();
+    }
+  }
+  ctx.strokeStyle = '#141210';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(x + 2, front + 2, w - 4, bottom - front - 4);
+  // rope handles
+  ctx.strokeStyle = '#8a7650';
+  ctx.lineWidth = 5;
+  for (const [hx, dir] of [[x, -1], [x + w, 1]]) {
+    ctx.beginPath();
+    ctx.ellipse(hx + dir * 4, front + (bottom - front) * 0.42, 8, 13, 0, dir < 0 ? Math.PI * 0.5 : -Math.PI * 0.5, dir < 0 ? Math.PI * 1.5 : Math.PI * 0.5);
+    ctx.stroke();
+  }
+  // stencilled name
+  ctx.fillStyle = 'rgba(214,205,180,0.5)';
+  ctx.font = `700 13px ${FONT.serif}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('M E R R O W', x + w / 2, front + 13);
+  grain(ctx, x, top, w, bottom - top, 91, 0.1);
+}
+
+function woodLid(ctx, a, b, c, d, light) {
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(...a);
+  ctx.lineTo(...b);
+  ctx.lineTo(...c);
+  ctx.lineTo(...d);
+  ctx.closePath();
+  const g = ctx.createLinearGradient(a[0], a[1], d[0], d[1]);
+  g.addColorStop(0, shade('#5d3a1f', light));
+  g.addColorStop(1, shade('#3a2312', light));
+  ctx.fillStyle = g;
+  ctx.fill();
+  ctx.clip();
+  ctx.strokeStyle = 'rgba(15,8,3,0.5)';
+  ctx.lineWidth = 1.5;
+  for (let i = 1; i < 6; i++) {
+    const t = i / 6;
+    ctx.beginPath();
+    ctx.moveTo(a[0] + (d[0] - a[0]) * t, a[1] + (d[1] - a[1]) * t);
+    ctx.lineTo(b[0] + (c[0] - b[0]) * t, b[1] + (c[1] - b[1]) * t);
+    ctx.stroke();
+  }
+  ctx.restore();
+  ctx.strokeStyle = '#141210';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(...a);
+  ctx.lineTo(...b);
+  ctx.lineTo(...c);
+  ctx.lineTo(...d);
+  ctx.closePath();
+  ctx.stroke();
+}
+
+/** The keeper's oilskin coat and sou'wester on a peg. */
+export function drawCoat(ctx, box, searched) {
+  const cx = box.x + box.w / 2;
+  const top = box.y;
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,0.65)';
+  ctx.shadowBlur = 16;
+  ctx.shadowOffsetX = -10;
+  ctx.shadowOffsetY = 8;
+  // body
+  const g = ctx.createLinearGradient(box.x, 0, box.x + box.w, 0);
+  g.addColorStop(0, '#24220f');
+  g.addColorStop(0.45, '#5a5222');
+  g.addColorStop(0.72, '#716629');
+  g.addColorStop(1, '#2c2a12');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.moveTo(cx - 6, top + 40);
+  ctx.quadraticCurveTo(cx - 34, top + 52, cx - 40, top + 92);
+  ctx.lineTo(cx - 46, top + box.h - 8);
+  ctx.quadraticCurveTo(cx - 10, top + box.h + 4, cx + 2, top + box.h - 6);
+  ctx.quadraticCurveTo(cx + 22, top + box.h + 6, cx + 44, top + box.h - 12);
+  ctx.lineTo(cx + 40, top + 92);
+  ctx.quadraticCurveTo(cx + 34, top + 52, cx + 6, top + 40);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+  // folds and seam
+  ctx.strokeStyle = 'rgba(30,22,6,0.55)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(cx + 2, top + 48);
+  ctx.lineTo(cx + 4, top + box.h - 8);
+  ctx.moveTo(cx - 22, top + 110);
+  ctx.quadraticCurveTo(cx - 26, top + 190, cx - 30, top + box.h - 14);
+  ctx.moveTo(cx + 24, top + 120);
+  ctx.quadraticCurveTo(cx + 28, top + 200, cx + 30, top + box.h - 16);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,235,160,0.18)';
+  ctx.beginPath();
+  ctx.moveTo(cx + 16, top + 70);
+  ctx.quadraticCurveTo(cx + 22, top + 160, cx + 18, top + box.h - 30);
+  ctx.stroke();
+  // pocket flap
+  ctx.fillStyle = searched ? '#2f2810' : '#5e4f1e';
+  ctx.beginPath();
+  ctx.moveTo(cx + 8, top + 176);
+  ctx.lineTo(cx + 38, top + 172);
+  ctx.lineTo(cx + 39, top + (searched ? 186 : 196));
+  ctx.lineTo(cx + 9, top + (searched ? 190 : 200));
+  ctx.closePath();
+  ctx.fill();
+  // buttons
+  ctx.fillStyle = '#2a2414';
+  for (let i = 0; i < 4; i++) {
+    ctx.beginPath();
+    ctx.arc(cx - 4, top + 86 + i * 44, 3.2, 0, TAU);
+    ctx.fill();
+  }
+  // peg and hat
+  ctx.fillStyle = '#2a1a0d';
+  ctx.fillRect(cx - 5, top + 22, 10, 14);
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,0.6)';
+  ctx.shadowBlur = 10;
+  ctx.shadowOffsetX = -6;
+  ctx.shadowOffsetY = 5;
+  const hat = ctx.createLinearGradient(cx - 40, 0, cx + 40, 0);
+  hat.addColorStop(0, '#26230f');
+  hat.addColorStop(0.6, '#6a6028');
+  hat.addColorStop(1, '#2e2b14');
+  ctx.fillStyle = hat;
+  ctx.beginPath();
+  ctx.ellipse(cx, top + 36, 42, 11, -0.08, 0, TAU);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(cx - 24, top + 34);
+  ctx.quadraticCurveTo(cx - 20, top + 2, cx, top);
+  ctx.quadraticCurveTo(cx + 22, top + 2, cx + 24, top + 32);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+  grain(ctx, box.x, box.y, box.w, box.h, 44, 0.08);
+}
+
+/** The small brass keypad box on the wall beside the door, its tiny display and lamp. */
+export function drawKeypadBox(ctx, box, entry, open, t) {
+  const { x, y, w, h } = box;
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,0.7)';
+  ctx.shadowBlur = 10;
+  ctx.shadowOffsetX = -5;
+  ctx.shadowOffsetY = 5;
+  ctx.fillStyle = brass(ctx, x, y, x + w, y + h, 0.7);
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, 5);
+  ctx.fill();
+  ctx.restore();
+  // display
+  ctx.fillStyle = '#0d1410';
+  ctx.fillRect(x + 6, y + 8, w - 12, 16);
+  ctx.fillStyle = open ? '#9cf0a6' : '#e0a24a';
+  ctx.font = `700 11px ${FONT.mono}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(open ? 'OPEN' : (entry + '----').slice(0, 4).split('').join(' '), x + w / 2, y + 16.5);
+  // buttons
+  for (let r = 0; r < 4; r++) {
+    for (let c = 0; c < 3; c++) {
+      const bx = x + 8 + c * ((w - 16) / 3);
+      const by = y + 30 + r * 14;
+      ctx.fillStyle = '#2c2418';
+      ctx.fillRect(bx + 1, by, (w - 16) / 3 - 3, 10);
+      ctx.fillStyle = 'rgba(240,220,170,0.25)';
+      ctx.fillRect(bx + 1, by, (w - 16) / 3 - 3, 2);
+    }
+  }
+  // lamp
+  const lampOn = open ? '120,240,140' : '240,70,50';
+  ctx.fillStyle = `rgb(${lampOn})`;
+  ctx.beginPath();
+  ctx.arc(x + w / 2, y + h - 6, 3.2, 0, TAU);
+  ctx.fill();
+  glow(ctx, x + w / 2, y + h - 6, 16, lampOn, open ? 0.5 : 0.28 + 0.1 * Math.sin(t * 3));
+}
+
+/** The desk drawer front, pulled out toward the player by `open` (0..1). */
+export function drawDrawer(ctx, box, open) {
+  const dy = 14 * open;
+  const grow = 1 + 0.06 * open;
+  const w = box.w * grow;
+  const h = box.h * grow;
+  const x = box.x + (box.w - w) / 2;
+  const y = box.y + dy;
+  if (open > 0) {
+    ctx.fillStyle = '#0d0805';
+    ctx.beginPath();
+    ctx.moveTo(box.x, box.y);
+    ctx.lineTo(box.x + box.w, box.y);
+    ctx.lineTo(x + w, y);
+    ctx.lineTo(x, y);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#24160c';
+    ctx.fillRect(x + 6, y - 4, w - 12, 4);
+  }
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,0.6)';
+  ctx.shadowBlur = 8 + 10 * open;
+  ctx.shadowOffsetY = 4 + 8 * open;
+  ctx.fillStyle = '#4b2f18';
+  ctx.fillRect(x, y, w, h);
+  ctx.restore();
+  woodPanel(ctx, x, y, w, h, '#5a3a1e', 18, false);
+  ctx.strokeStyle = 'rgba(20,10,4,0.8)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(x + 1, y + 1, w - 2, h - 2);
+  // escutcheon and keyhole
+  const kx = x + w / 2;
+  const ky = y + h / 2;
+  ctx.fillStyle = brass(ctx, kx - 10, ky - 14, kx + 10, ky + 14);
+  ctx.beginPath();
+  ctx.ellipse(kx, ky, 9, 13, 0, 0, TAU);
+  ctx.fill();
+  ctx.fillStyle = '#0c0703';
+  ctx.beginPath();
+  ctx.arc(kx, ky - 3, 3, 0, TAU);
+  ctx.fill();
+  ctx.fillRect(kx - 1.5, ky - 2, 3, 8);
+  if (open > 0.5) {
+    // the key left in the lock
+    ctx.fillStyle = brass(ctx, kx - 6, ky - 2, kx + 6, ky + 20);
+    ctx.fillRect(kx - 1.6, ky - 3, 3.2, 12);
+    ctx.beginPath();
+    ctx.arc(kx, ky + 14, 5, 0, TAU);
+    ctx.fill();
+  }
+  grain(ctx, x, y, w, h, 19, 0.08);
+}
+
+/** The oil lamp on the desk, its flame flickering with `t`. */
+export function drawLamp(ctx, box, t) {
+  const cx = box.x + box.w / 2;
+  const base = box.y + box.h;
+  contactShadow(ctx, cx - 6, base, 30, 6, 0.6);
+  ctx.fillStyle = brass(ctx, cx - 22, base - 14, cx + 22, base);
+  ctx.beginPath();
+  ctx.ellipse(cx, base - 4, 22, 6, 0, 0, TAU);
+  ctx.fill();
+  ctx.fillRect(cx - 6, base - 22, 12, 18);
+  // fount
+  const f = ctx.createRadialGradient(cx - 6, base - 34, 2, cx, base - 30, 20);
+  f.addColorStop(0, 'rgba(255,220,150,0.9)');
+  f.addColorStop(1, 'rgba(120,70,20,0.85)');
+  ctx.fillStyle = f;
+  ctx.beginPath();
+  ctx.ellipse(cx, base - 32, 19, 13, 0, 0, TAU);
+  ctx.fill();
+  ctx.fillStyle = brass(ctx, cx - 12, base - 50, cx + 12, base - 44);
+  ctx.fillRect(cx - 11, base - 50, 22, 6);
+  // chimney
+  ctx.fillStyle = 'rgba(255,230,190,0.16)';
+  ctx.strokeStyle = 'rgba(255,240,210,0.35)';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.moveTo(cx - 9, base - 50);
+  ctx.quadraticCurveTo(cx - 17, base - 64, cx - 8, base - 78);
+  ctx.lineTo(cx - 7, base - box.h);
+  ctx.lineTo(cx + 7, base - box.h);
+  ctx.lineTo(cx + 8, base - 78);
+  ctx.quadraticCurveTo(cx + 17, base - 64, cx + 9, base - 50);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  // flame
+  const flick = 1 + Math.sin(t * 13) * 0.06 + Math.sin(t * 7.3) * 0.05;
+  const fy = base - 56;
+  const fl = ctx.createRadialGradient(cx, fy - 4, 1, cx, fy - 4, 12 * flick);
+  fl.addColorStop(0, 'rgba(255,250,220,1)');
+  fl.addColorStop(0.4, 'rgba(255,190,90,0.95)');
+  fl.addColorStop(1, 'rgba(255,120,30,0)');
+  ctx.fillStyle = fl;
+  ctx.beginPath();
+  ctx.ellipse(cx + Math.sin(t * 5) * 0.8, fy - 5, 5 * flick, 11 * flick, 0, 0, TAU);
+  ctx.fill();
+  glow(ctx, cx, fy - 4, 70 * flick, '255,180,90', 0.45);
+}
+
+/** The heavy door swung open on its left hinge by `open` (0..1), with light from the stairs. */
+export function drawOpenDoor(ctx, img, src, box, open, t) {
+  const { x, y, w, h } = box;
+  // the stairwell beyond
+  const g = ctx.createLinearGradient(x, y, x, y + h);
+  g.addColorStop(0, '#0a1418');
+  g.addColorStop(0.6, '#4a6470');
+  g.addColorStop(1, '#a8c2c4');
+  ctx.fillStyle = g;
+  ctx.fillRect(x, y, w, h);
+  ctx.strokeStyle = 'rgba(10,20,24,0.5)';
+  ctx.lineWidth = 3;
+  for (let i = 0; i < 8; i++) {
+    const sy = y + h * 0.45 + i * (h * 0.07);
+    ctx.beginPath();
+    ctx.moveTo(x + w * 0.1 + i * 6, sy);
+    ctx.lineTo(x + w - i * 4, sy + 6);
+    ctx.stroke();
+  }
+  glow(ctx, x + w * 0.55, y + h * 0.85, w * 1.4, '190,220,225', 0.35 * open);
+  // the door leaf, foreshortened as it turns
+  const leafW = w * Math.cos(open * 1.3);
+  if (img && leafW > 2) {
+    ctx.save();
+    ctx.globalAlpha = 1;
+    ctx.drawImage(img, src.x, src.y, src.w, src.h, x, y - 6 * open, leafW, h + 12 * open);
+    ctx.fillStyle = `rgba(0,0,0,${0.55 * open})`;
+    ctx.fillRect(x, y - 6 * open, leafW, h + 12 * open);
+    ctx.restore();
+  }
+  // light spilling onto the floor
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  const spill = ctx.createLinearGradient(0, y + h, 0, y + h + 80);
+  spill.addColorStop(0, `rgba(170,205,210,${0.3 * open})`);
+  spill.addColorStop(1, 'rgba(170,205,210,0)');
+  ctx.fillStyle = spill;
+  ctx.beginPath();
+  ctx.moveTo(x + leafW, y + h);
+  ctx.lineTo(x + w, y + h);
+  ctx.lineTo(x + w + 120, y + h + 80);
+  ctx.lineTo(x + leafW + 30, y + h + 80);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}

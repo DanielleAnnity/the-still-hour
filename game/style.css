@@ -1,0 +1,20 @@
+/* style.css: a dark page that centres the canvas and keeps it crisp at any window size. */
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: #04080a;
+  overflow: hidden;
+}
+
+body {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+#room {
+  display: block;
+  user-select: none;
+  -webkit-user-select: none;
+}
