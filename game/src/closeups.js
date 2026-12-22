@@ -2,7 +2,7 @@
 // door keypad and porthole), and what a click inside each one means.
 
 import { BACKDROP, PANEL, SPOTS } from './layout.js';
-import { DIAL_CODE, LOG_PAGE } from './puzzles.js';
+import { DIAL_CODE, LOG_PAGE, LOG_DIAL_LINES } from './puzzles.js';
 import { drawChart, drawClock, drawDial } from './props.js';
 import { drawPortholeWeather } from './room.js';
 import { FONT, brass, glow, grain, woodPanel } from './paint.js';
@@ -20,11 +20,11 @@ const TITLES = {
 };
 
 const CLOSE = { x: PANEL.x + PANEL.w - 48, y: PANEL.y + 12, w: 36, h: 36 };
-export const DIAL_BIG = { cx: 640, cy: 352, r: 168 };
+export const DIAL_BIG = { cx: 742, cy: 322, r: 148 };
 const DIAL_BUTTONS = {
-  left: { x: 300, y: 312, w: 96, h: 80 },
-  right: { x: 884, y: 312, w: 96, h: 80 },
-  set: { x: 580, y: 560, w: 120, h: 46 },
+  left: { x: 606, y: 532, w: 80, h: 50 },
+  set: { x: 694, y: 532, w: 96, h: 50 },
+  right: { x: 798, y: 532, w: 80, h: 50 },
 };
 const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'C', '0', 'E'];
 const KEY = { x0: 497, y0: 236, w: 86, h: 64, gap: 14 };
@@ -214,30 +214,10 @@ function drawDialView(ctx, state, t) {
   woodPanel(ctx, PANEL.x + 14, PANEL.y + 60, PANEL.w - 28, PANEL.h - 74, '#4a2c17', 61, false);
   ctx.fillStyle = 'rgba(0,0,0,0.25)';
   ctx.fillRect(PANEL.x + 14, PANEL.y + 60, PANEL.w - 28, PANEL.h - 74);
-  ctx.fillStyle = 'rgba(214,205,180,0.4)';
-  ctx.font = `700 30px ${FONT.serif}`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('M  E  R  R  O  W', 640, 136);
+  drawDialNotes(ctx, state);
   const d = state.dial;
   const flash = d.flash && t - d.flash.at < 0.9 ? d.flash.color : null;
-  // three lamps: how many numbers are set
-  ctx.fillStyle = 'rgba(230,214,170,0.8)';
-  ctx.font = `italic 15px ${FONT.serif}`;
-  ctx.fillText('numbers set', 348, 220);
-  for (let i = 0; i < DIAL_CODE.length; i++) {
-    const lx = 312 + i * 36;
-    const lit = state.chestOpen || i < d.entered.length;
-    const rgb = flash === 'bad' ? '240,70,50' : flash === 'good' || state.chestOpen ? '120,240,140' : '255,190,90';
-    ctx.fillStyle = lit || flash ? `rgb(${rgb})` : '#2a1d10';
-    ctx.beginPath();
-    ctx.arc(lx, 252, 9, 0, TAU);
-    ctx.fill();
-    ctx.strokeStyle = '#120a04';
-    ctx.lineWidth = 2;
-    ctx.stroke();
-    if (lit || flash) glow(ctx, lx, 252, 26, rgb, 0.5);
-  }
+  drawDialEntered(ctx, state, flash);
   drawDial(ctx, DIAL_BIG.cx, DIAL_BIG.cy, DIAL_BIG.r, d.shown, { notch: true });
   if (!state.chestOpen) {
     for (const [b, label] of [[DIAL_BUTTONS.left, '\u25C0'], [DIAL_BUTTONS.right, '\u25B6'], [DIAL_BUTTONS.set, 'SET']]) {
@@ -246,11 +226,80 @@ function drawDialView(ctx, state, t) {
       ctx.roundRect(b.x, b.y, b.w, b.h, 10);
       ctx.fill();
       ctx.fillStyle = '#24160a';
-      ctx.font = `700 ${label === 'SET' ? 20 : 30}px ${FONT.serif}`;
+      ctx.font = `700 ${label === 'SET' ? 20 : 26}px ${FONT.serif}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
       ctx.fillText(label, b.x + b.w / 2, b.y + b.h / 2 + 1);
     }
   }
   caption(ctx, state.chestOpen ? 'The lock has dropped. The lid is free.' : '\u2190 \u2192, wheel or drag to turn \u00b7 Enter or SET to enter the number under the notch', PANEL.y + PANEL.h - 22);
+}
+
+/** Beside the dial: the log's line about the chest (once found) and the stopped clock it points to. */
+function drawDialNotes(ctx, state) {
+  const read = hasItem(state, 'log');
+  const p = { x: 244, y: 114, w: 262, h: 188 };
+  ctx.save();
+  ctx.translate(p.x + p.w / 2, p.y + p.h / 2);
+  ctx.rotate(-0.025);
+  ctx.shadowColor = 'rgba(0,0,0,0.55)';
+  ctx.shadowBlur = 14;
+  ctx.shadowOffsetY = 6;
+  const g = ctx.createLinearGradient(-p.w / 2, -p.h / 2, p.w / 2, p.h / 2);
+  g.addColorStop(0, '#e4d6b2');
+  g.addColorStop(1, '#bba678');
+  ctx.fillStyle = g;
+  ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+  ctx.shadowColor = 'transparent';
+  ctx.fillStyle = '#2a2218';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  ctx.font = `italic 13px ${FONT.serif}`;
+  ctx.fillStyle = 'rgba(60,45,30,0.75)';
+  ctx.fillText(read ? 'from the keeper\u2019s log' : 'scratched inside the lid', -p.w / 2 + 16, -p.h / 2 + 24);
+  ctx.fillStyle = '#2a2218';
+  ctx.font = `18px ${FONT.hand}`;
+  const lines = read ? LOG_DIAL_LINES : ['Twelve numbers,', 'like a clock face.'];
+  lines.forEach((line, i) => ctx.fillText(line, -p.w / 2 + 16, -p.h / 2 + 58 + i * 32));
+  ctx.restore();
+  drawClock(ctx, 374, 420, 70, 1);
+  ctx.fillStyle = 'rgba(230,214,170,0.85)';
+  ctx.font = `italic 15px ${FONT.serif}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('the wall clock, stopped', 374, 522);
+}
+
+/** Right of the dial: the numbers set so far, lit amber, then green when the lock drops or red when it jams. */
+function drawDialEntered(ctx, state, flash) {
+  const d = state.dial;
+  ctx.fillStyle = 'rgba(230,214,170,0.85)';
+  ctx.font = `600 13px ${FONT.serif}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('SET SO FAR', 984, 150);
+  for (let i = 0; i < DIAL_CODE.length; i++) {
+    const cy = 196 + i * 78;
+    const value = state.chestOpen ? DIAL_CODE[i] : d.entered[i];
+    const rgb = flash === 'bad' ? '240,70,50' : flash === 'good' || state.chestOpen ? '120,240,140' : '255,190,90';
+    ctx.fillStyle = '#120b05';
+    ctx.strokeStyle = value !== undefined || flash ? `rgba(${rgb},0.9)` : 'rgba(201,161,77,0.35)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(952, cy - 30, 64, 60, 8);
+    ctx.fill();
+    ctx.stroke();
+    if (value !== undefined) {
+      glow(ctx, 984, cy, 44, rgb, 0.3);
+      ctx.fillStyle = `rgb(${rgb})`;
+      ctx.font = `700 36px ${FONT.serif}`;
+      ctx.fillText(String(value), 984, cy + 2);
+    } else {
+      ctx.fillStyle = 'rgba(201,161,77,0.4)';
+      ctx.font = `700 30px ${FONT.serif}`;
+      ctx.fillText('\u2013', 984, cy);
+    }
+  }
 }
 
 function drawKeypadView(ctx, state, t) {

@@ -1,7 +1,7 @@
 // props.js: the room's objects, each a function that paints it at a given place and size, so the
 // same clock, chart, dial and keypad are drawn small in the room and large in their close-ups.
 
-import { CARD_HOLES, CLOCK_TIME, SOUNDINGS, coastX } from './puzzles.js';
+import { CARD_HOLES, CARD_RECT, CLOCK_TIME, SOUNDINGS, coastX } from './puzzles.js';
 import { FONT, brass, contactShadow, glow, grain, seeded, shade, woodPanel } from './paint.js';
 
 const TAU = Math.PI * 2;
@@ -251,24 +251,41 @@ export function drawChart(ctx, x, y, w, h, opts = {}) {
 /** The brass pilot card lying over the chart: four holes, each with its numeral. */
 function drawPilotCard(ctx, ix, iy, iw, ih, fs, highlight) {
   const hr = Math.max(4, ih * 0.06);
+  // the card is smaller than the chart: coast and soundings stay in view around it
+  const cx0 = ix + CARD_RECT.u0 * iw;
+  const cy0 = iy + CARD_RECT.v0 * ih;
+  const cw = (CARD_RECT.u1 - CARD_RECT.u0) * iw;
+  const ch = (CARD_RECT.v1 - CARD_RECT.v0) * ih;
+  const corner = Math.max(2, hr * 0.4);
   ctx.save();
   ctx.beginPath();
-  ctx.rect(ix, iy, iw, ih);
+  ctx.roundRect(cx0, cy0, cw, ch, corner);
   for (const hole of CARD_HOLES) {
     const hx = ix + hole.x * iw;
     const hy = iy + hole.y * ih - fs * 0.32;
     ctx.moveTo(hx + hr, hy);
     ctx.arc(hx, hy, hr, 0, TAU);
   }
-  ctx.shadowColor = 'rgba(0,0,0,0.7)';
-  ctx.shadowBlur = hr * 0.8;
-  ctx.fillStyle = brass(ctx, ix, iy, ix + iw, iy + ih, 0.82);
-  ctx.globalAlpha = 0.9;
+  ctx.shadowColor = 'rgba(0,0,0,0.65)';
+  ctx.shadowBlur = hr * 0.9;
+  ctx.shadowOffsetX = -hr * 0.18;
+  ctx.shadowOffsetY = hr * 0.22;
+  ctx.fillStyle = brass(ctx, cx0, cy0, cx0 + cw, cy0 + ch, 0.84);
   ctx.fill('evenodd');
   ctx.restore();
-  grain(ctx, ix, iy, iw, ih, 12, 0.1, Math.floor((iw * ih) / 140));
   ctx.save();
-  ctx.font = `700 ${Math.max(7, fs * 0.95)}px ${FONT.serif}`;
+  ctx.beginPath();
+  ctx.roundRect(cx0, cy0, cw, ch, corner);
+  ctx.clip();
+  grain(ctx, cx0, cy0, cw, ch, 12, 0.1, Math.floor((cw * ch) / 140));
+  ctx.restore();
+  ctx.save();
+  ctx.strokeStyle = 'rgba(70,40,8,0.85)';
+  ctx.lineWidth = Math.max(1, hr * 0.08);
+  ctx.beginPath();
+  ctx.roundRect(cx0 + hr * 0.25, cy0 + hr * 0.25, cw - hr * 0.5, ch - hr * 0.5, corner * 0.7);
+  ctx.stroke();
+  ctx.font = `700 ${Math.max(7, fs * 1.3)}px ${FONT.serif}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   for (const hole of CARD_HOLES) {
@@ -286,14 +303,17 @@ function drawPilotCard(ctx, ix, iy, iw, ih, fs, highlight) {
       ctx.arc(hx, hy, hr * 1.2, 0, TAU);
       ctx.stroke();
     }
-    ctx.fillStyle = 'rgba(55,30,6,0.92)';
-    ctx.fillText(hole.numeral, hx - hr * 1.9, hy - hr * 0.9);
+    // the numeral, struck into the brass
+    ctx.fillStyle = 'rgba(255,236,180,0.35)';
+    ctx.fillText(hole.numeral, hx - hr * 2.05 + 1, hy - hr * 0.95 + 1);
+    ctx.fillStyle = 'rgba(48,26,4,0.95)';
+    ctx.fillText(hole.numeral, hx - hr * 2.05, hy - hr * 0.95);
   }
-  // rivets
+  // rivets at the card's corners
   ctx.fillStyle = 'rgba(60,35,10,0.8)';
-  for (const [u, v] of [[0.03, 0.05], [0.97, 0.05], [0.03, 0.95], [0.97, 0.95]]) {
+  for (const [u, v] of [[0.04, 0.05], [0.96, 0.05], [0.04, 0.95], [0.96, 0.95]]) {
     ctx.beginPath();
-    ctx.arc(ix + u * iw, iy + v * ih, Math.max(1.5, hr * 0.18), 0, TAU);
+    ctx.arc(cx0 + u * cw, cy0 + v * ch, Math.max(1.5, hr * 0.18), 0, TAU);
     ctx.fill();
   }
   ctx.restore();

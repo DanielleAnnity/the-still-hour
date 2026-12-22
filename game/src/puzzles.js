@@ -23,6 +23,9 @@ export const ITEMS = {
   card: { name: 'Pilot card', text: 'A brass card punched with four holes, marked I to IV. It is the size of the chart.' },
 };
 
+/** The log's lines about the chest, repeated beside the dial once the page is found. */
+export const LOG_DIAL_LINES = ['My chest keeps the same', 'moment: the short hand,', 'the long hand, then', 'the red one.'];
+
 export const LOG_PAGE = {
   title: '9th November',
   lines: [
@@ -65,6 +68,9 @@ export const CARD_HOLES = [
   { numeral: 'III', x: 0.57, y: 0.2, v: '7' },
   { numeral: 'IV', x: 0.45, y: 0.77, v: '9' },
 ];
+
+/** Where the pilot card lies on the chart, in chart units: smaller than the chart, so the coast shows. */
+export const CARD_RECT = { u0: 0.27, v0: 0.07, u1: 0.87, v1: 0.9 };
 
 /** Every depth sounding printed on the chart: the four under the holes hide among the rest. */
 export const SOUNDINGS = (() => {

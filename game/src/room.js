@@ -139,12 +139,10 @@ function drawDust(ctx, t) {
 function drawHoverOutline(ctx, id, t) {
   const s = SPOTS[id === 'dial' ? 'chest' : id];
   ctx.save();
-  ctx.strokeStyle = `rgba(255,222,150,${0.55 + 0.25 * Math.sin(t * 4)})`;
-  ctx.lineWidth = 2;
-  ctx.shadowColor = 'rgba(255,200,110,0.9)';
-  ctx.shadowBlur = 14;
-  ctx.setLineDash([10, 6]);
-  ctx.lineDashOffset = -t * 20;
+  ctx.strokeStyle = `rgba(255,222,150,${0.32 + 0.14 * Math.sin(t * 4)})`;
+  ctx.lineWidth = 1.5;
+  ctx.shadowColor = 'rgba(255,200,110,0.8)';
+  ctx.shadowBlur = 18;
   ctx.beginPath();
   if ('r' in s) ctx.arc(s.cx, s.cy, s.r + 8, 0, TAU);
   else ctx.roundRect(s.x - 5, s.y - 5, s.w + 10, s.h + 10, 8);

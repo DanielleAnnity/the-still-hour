@@ -15,7 +15,7 @@ export const SPOTS = {
   keypad: { x: 300, y: 288, w: 54, h: 98 },
   coat: { x: 364, y: 140, w: 88, h: 300 },
   window: { cx: 640, cy: 264, r: 153 },
-  clock: { cx: 914, cy: 196, r: 54 },
+  clock: { cx: 914, cy: 196, r: 58 },
   chart: { x: 994, y: 104, w: 212, h: 176 },
   desk: { x: 858, y: 401, w: 402, h: 213 },
   drawer: { x: 990, y: 448, w: 160, h: 50 },
