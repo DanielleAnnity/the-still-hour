@@ -3,15 +3,19 @@
 // title and escape screens.
 
 import { ITEMS } from './puzzles.js';
+import { NIGHTS } from './night.js';
 import { TRAY, VIEW } from './layout.js';
 import { FONT, brass, glow, grain, woodPanel } from './paint.js';
-import { elapsed, formatTime, locks } from './state.js';
+import { chainDone, elapsed, formatTime, locks } from './state.js';
+import { chainProgress, ledger } from './ledger.js';
+import { drawKey } from './props.js';
 import { hintCharge, hintReady } from './hints.js';
 import { spotLabel } from './hotspots.js';
 
 const TAU = Math.PI * 2;
 export const LANTERN = { cx: 1236, cy: 38, r: 22 };
-export const MUTE = { x: 1150, y: 744, w: 116, h: 30 };
+export const MUTE = { x: 24, y: 754, w: 112, h: 24 };
+const LEDGER = { x: 706, y: 697, w: 562, h: 98 };
 
 export function traySlotAt(x, y) {
   for (let i = 0; i < TRAY.slots; i++) {
@@ -30,7 +34,7 @@ export function muteHit(x, y) {
 }
 
 export function drawHud(ctx, state, t) {
-  drawTitlePlate(ctx);
+  drawTitlePlate(ctx, state);
   drawLockBadges(ctx, state, t);
   drawCaption(ctx, state, t);
   drawTray(ctx, state);
@@ -49,16 +53,16 @@ function plate(ctx, x, y, w, h) {
   ctx.restore();
 }
 
-function drawTitlePlate(ctx) {
-  plate(ctx, 14, 12, 262, 52);
+function drawTitlePlate(ctx, state) {
+  plate(ctx, 14, 12, 330, 52);
   ctx.fillStyle = '#e4cf96';
   ctx.font = `600 22px ${FONT.serif}`;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
   ctx.fillText('THE STILL HOUR', 28, 37);
-  ctx.fillStyle = 'rgba(200,215,210,0.7)';
+  ctx.fillStyle = 'rgba(200,215,210,0.75)';
   ctx.font = `italic 13px ${FONT.serif}`;
-  ctx.fillText('Gull Rock Light \u00b7 the watch room', 28, 55);
+  ctx.fillText(`Gull Rock Light \u00b7 night ${state.night.no} of ${NIGHTS.toLocaleString('en')}, all checked solvable`, 28, 55);
 }
 
 function drawLockBadges(ctx, state, t) {
@@ -191,12 +195,17 @@ function drawTray(ctx, state) {
   ctx.font = `600 17px ${FONT.serif}`;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
-  ctx.fillText('INVENTORY', 26, 730);
-  ctx.fillStyle = 'rgba(210,200,170,0.7)';
+  ctx.fillText('INVENTORY', 24, 722);
+  const held = state.selected;
   ctx.font = `italic 13px ${FONT.serif}`;
-  const n = state.inventory.length + state.used.length;
-  ctx.fillText(n === 0 ? 'nothing found yet' : `${n} thing${n === 1 ? '' : 's'} found`, 26, 750);
-  ctx.fillText('keys 1\u20135 to pick', 26, 768);
+  if (held) {
+    ctx.fillStyle = '#ffd88a';
+    ctx.fillText(`holding: ${ITEMS[held].name}`, 24, 742);
+  } else {
+    ctx.fillStyle = 'rgba(210,200,170,0.7)';
+    const n = state.inventory.length + state.used.length;
+    ctx.fillText(n === 0 ? 'nothing found yet \u00b7 keys 1\u20135' : `${n} thing${n === 1 ? '' : 's'} found \u00b7 keys 1\u20135`, 24, 742);
+  }
   for (let i = 0; i < TRAY.slots; i++) {
     const sx = TRAY.slotX + i * (TRAY.slot + TRAY.gap);
     const usedIndex = i - state.inventory.length;
@@ -232,25 +241,7 @@ function drawTray(ctx, state) {
       ctx.fillText(ITEMS[item].name, sx + TRAY.slot / 2, TRAY.slotY + TRAY.slot - 8);
     }
   }
-  // right side: what the held item is, or how to play
-  ctx.textAlign = 'left';
-  const held = state.selected;
-  if (held) {
-    ctx.fillStyle = '#ffd88a';
-    ctx.font = `600 16px ${FONT.serif}`;
-    ctx.fillText(`Holding: ${ITEMS[held].name}`, 712, 728);
-    ctx.fillStyle = 'rgba(225,212,180,0.85)';
-    ctx.font = `italic 14px ${FONT.serif}`;
-    ctx.fillText('Click where to use it \u00b7 right-click to put it away', 712, 750);
-  } else {
-    ctx.fillStyle = 'rgba(225,212,180,0.85)';
-    ctx.font = `14px ${FONT.serif}`;
-    ctx.fillText('Click anything to look at it.', 712, 726);
-    ctx.fillText('Pick an item, then click where to use it.', 712, 746);
-    ctx.fillStyle = 'rgba(200,190,160,0.6)';
-    ctx.font = `italic 13px ${FONT.serif}`;
-    ctx.fillText('Esc closes \u00b7 H lantern hint \u00b7 R restart', 712, 766);
-  }
+  drawLedger(ctx, state);
   ctx.fillStyle = 'rgba(8,6,4,0.6)';
   ctx.beginPath();
   ctx.roundRect(MUTE.x, MUTE.y, MUTE.w, MUTE.h, 7);
@@ -258,8 +249,75 @@ function drawTray(ctx, state) {
   ctx.fillStyle = 'rgba(225,212,180,0.8)';
   ctx.font = `13px ${FONT.serif}`;
   ctx.textAlign = 'center';
-  ctx.fillText(state.muted ? 'M \u00b7 sound off' : 'M \u00b7 sound on', MUTE.x + MUTE.w / 2, MUTE.y + 20);
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillText(state.muted ? 'M \u00b7 sound off' : 'M \u00b7 sound on', MUTE.x + MUTE.w / 2, MUTE.y + 17);
+  ctx.fillStyle = 'rgba(200,190,160,0.55)';
+  ctx.font = `italic 12px ${FONT.serif}`;
+  ctx.textAlign = 'left';
+  ctx.fillText('Esc \u00b7 H hint \u00b7 R restart', 24, 792);
   grain(ctx, 0, TRAY.y, VIEW.w, VIEW.h - TRAY.y, 3, 0.05, 900);
+}
+
+/** Fits a line into maxW by shrinking its font, never below 12px. */
+function fitText(ctx, text, x, y, maxW, size, style) {
+  let s = size;
+  ctx.font = `${style} ${s}px ${FONT.serif}`;
+  while (s > 12 && ctx.measureText(text).width > maxW) {
+    s -= 0.5;
+    ctx.font = `${style} ${s}px ${FONT.serif}`;
+  }
+  ctx.fillText(text, x, y);
+}
+
+/** Right of the tray: the lock ledger, and the clue chain's progress as ten pips. */
+function drawLedger(ctx, state) {
+  const L = LEDGER;
+  ctx.fillStyle = 'rgba(8,6,4,0.55)';
+  ctx.strokeStyle = 'rgba(201,161,77,0.35)';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.roundRect(L.x, L.y, L.w, L.h, 9);
+  ctx.fill();
+  ctx.stroke();
+  ctx.textBaseline = 'alphabetic';
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#e4cf96';
+  ctx.font = `600 13px ${FONT.serif}`;
+  ctx.fillText('LOCK LEDGER', L.x + 12, L.y + 18);
+  const chain = chainProgress(state);
+  const links = chainDone(state);
+  const pipR = 5.5;
+  const pipGap = 15;
+  const px0 = L.x + L.w - 14 - (links.length - 1) * pipGap;
+  links.forEach((link, i) => {
+    const px = px0 + i * pipGap;
+    ctx.beginPath();
+    ctx.arc(px, L.y + 13, pipR, 0, TAU);
+    ctx.fillStyle = link.done ? '#f2c96a' : 'rgba(40,30,20,0.9)';
+    ctx.fill();
+    ctx.strokeStyle = link.done ? 'rgba(255,230,160,0.9)' : 'rgba(201,161,77,0.45)';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+  });
+  ctx.fillStyle = '#e4cf96';
+  ctx.font = `600 13px ${FONT.serif}`;
+  ctx.textAlign = 'right';
+  ctx.fillText(`CLUE CHAIN ${chain.done} / ${chain.of}`, px0 - 14, L.y + 18);
+  ledger(state).forEach((row, i) => {
+    const y = L.y + 42 + i * 24;
+    ctx.textAlign = 'left';
+    ctx.fillStyle = row.open ? '#9ee6a4' : '#e9d6a2';
+    ctx.font = `700 15px ${FONT.serif}`;
+    ctx.fillText(row.numeral, L.x + 12, y);
+    ctx.font = `600 15px ${FONT.serif}`;
+    ctx.fillText(row.name, L.x + 44, y);
+    ctx.fillStyle = row.open ? 'rgba(220,235,215,0.85)' : 'rgba(235,222,190,0.92)';
+    fitText(ctx, row.text, L.x + 108, y, L.w - 108 - 104, 15, 'italic');
+    ctx.textAlign = 'right';
+    ctx.font = `700 15px ${FONT.serif}`;
+    ctx.fillStyle = row.open ? '#9ee6a4' : 'rgba(201,161,77,0.55)';
+    ctx.fillText(row.open ? `${row.answer} \u2713` : '\u2014', L.x + L.w - 12, y);
+  });
 }
 
 /** Item pictures, for the tray and the cursor. */
@@ -271,16 +329,14 @@ export function drawItemIcon(ctx, id, cx, cy, size) {
   ctx.shadowColor = 'rgba(0,0,0,0.6)';
   ctx.shadowBlur = 6;
   ctx.shadowOffsetY = 3;
-  if (id === 'key') {
-    ctx.rotate(-0.5);
-    ctx.fillStyle = brass(ctx, -20, -8, 20, 8);
+  if (id === 'ring') {
+    ctx.strokeStyle = brass(ctx, -14, -20, 14, 0);
+    ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.arc(-12, 0, 9, 0, TAU);
-    ctx.arc(-12, 0, 4.5, 0, TAU, true);
-    ctx.fill('evenodd');
-    ctx.fillRect(-4, -2.5, 26, 5);
-    ctx.fillRect(14, 2, 4, 7);
-    ctx.fillRect(19, 2, 3, 5);
+    ctx.arc(0, -10, 9, 0, TAU);
+    ctx.stroke();
+    ctx.shadowColor = 'transparent';
+    for (const [turn, dx] of [[0.55, -6], [0, 0], [-0.55, 6]]) drawKey(ctx, dx, -2, 30, turn, null);
   } else if (id === 'log') {
     ctx.rotate(-0.12);
     ctx.fillStyle = '#e2d3ad';
@@ -336,29 +392,33 @@ export function drawCursorItem(ctx, state) {
   drawItemIcon(ctx, state.selected, state.mouse.x + 16, state.mouse.y + 18, 40);
 }
 
-export function drawTitleScreen(ctx, t) {
-  ctx.fillStyle = 'rgba(2,6,8,0.62)';
+export function drawTitleScreen(ctx, state, t) {
+  ctx.fillStyle = 'rgba(2,6,8,0.66)';
   ctx.fillRect(0, 0, VIEW.w, TRAY.y);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  glow(ctx, 640, 250, 420, '255,170,90', 0.08);
+  glow(ctx, 640, 230, 420, '255,170,90', 0.08);
   ctx.fillStyle = '#ecd8a0';
   ctx.font = `600 78px ${FONT.serif}`;
-  ctx.fillText('THE STILL HOUR', 640, 236);
+  ctx.fillText('THE STILL HOUR', 640, 190);
   ctx.fillStyle = 'rgba(205,220,215,0.85)';
   ctx.font = `italic 22px ${FONT.serif}`;
-  ctx.fillText('an escape room at Gull Rock Light', 640, 290);
-  ctx.fillStyle = 'rgba(235,225,200,0.9)';
-  ctx.font = `19px ${FONT.serif}`;
-  ctx.fillText('The lamp went dark on the night of the wreck. The keeper is gone.', 640, 372);
-  ctx.fillText('You are locked in his watch room. Everything you need is in plain sight.', 640, 402);
+  ctx.fillText('an escape room at Gull Rock Light, the night the Merrow struck', 640, 244);
+  ctx.fillStyle = 'rgba(240,230,205,0.95)';
+  ctx.font = `24px ${FONT.serif}`;
+  ctx.fillText('The keeper stopped the clock at the wreck.', 640, 318);
+  ctx.fillText('Count the light that answers his window: the chart will name it.', 640, 352);
+  ctx.fillStyle = '#e9cf8a';
+  ctx.font = `600 18px ${FONT.serif}`;
+  ctx.fillText(`1 room \u00b7 3 locks \u00b7 a 10-link clue chain \u00b7 ${NIGHTS.toLocaleString('en')} nights, every one checked solvable`, 640, 408);
   const pulse = 0.6 + 0.4 * Math.sin(t * 3);
   ctx.fillStyle = `rgba(255,214,140,${pulse})`;
   ctx.font = `600 24px ${FONT.serif}`;
-  ctx.fillText('Click or press Enter to begin', 640, 480);
-  ctx.fillStyle = 'rgba(200,190,160,0.7)';
-  ctx.font = `14px ${FONT.serif}`;
-  ctx.fillText('mouse to look and use \u00b7 keys 1\u20135 pick items \u00b7 Esc closes \u00b7 H hint \u00b7 M sound', 640, 530);
+  ctx.fillText(`Night ${state.night.no} \u2014 click or press Enter to begin`, 640, 476);
+  ctx.fillStyle = 'rgba(200,190,160,0.75)';
+  ctx.font = `15px ${FONT.serif}`;
+  ctx.fillText('N for another night \u00b7 the clock, the keys, the light and the chart change every night', 640, 512);
+  ctx.fillText('mouse to look and use \u00b7 right-click puts an item away \u00b7 keys 1\u20135 pick items \u00b7 Esc closes \u00b7 H hint \u00b7 M sound', 640, 540);
 }
 
 export function drawEscapeScreen(ctx, state, t) {
@@ -370,8 +430,8 @@ export function drawEscapeScreen(ctx, state, t) {
   ctx.fillRect(0, 0, VIEW.w, TRAY.y);
   ctx.save();
   ctx.globalAlpha = a;
-  const p = { x: 420, y: 150, w: 720, h: 330 };
-  ctx.fillStyle = 'rgba(5,11,13,0.78)';
+  const p = { x: 400, y: 120, w: 760, h: 380 };
+  ctx.fillStyle = 'rgba(5,11,13,0.8)';
   ctx.strokeStyle = 'rgba(201,161,77,0.6)';
   ctx.lineWidth = 2;
   ctx.beginPath();
@@ -381,36 +441,41 @@ export function drawEscapeScreen(ctx, state, t) {
   const cx = p.x + p.w / 2;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  glow(ctx, cx, p.y + 80, 300, '180,215,220', 0.1);
+  glow(ctx, cx, p.y + 70, 300, '180,215,220', 0.1);
   ctx.fillStyle = '#eef0e0';
-  ctx.font = `600 58px ${FONT.serif}`;
-  ctx.fillText('YOU ESCAPED', cx, p.y + 72);
+  ctx.font = `600 56px ${FONT.serif}`;
+  ctx.fillText('YOU ESCAPED', cx, p.y + 62);
   ctx.fillStyle = 'rgba(215,228,222,0.9)';
-  ctx.font = `italic 20px ${FONT.serif}`;
-  ctx.fillText('Down the stairs, out into the fog, toward the Skerry light.', cx, p.y + 124);
-  // the three locks, in the order they fell
-  const steps = ['coat \u2192 key \u2192 drawer', 'clock \u2192 dial 7\u00b72\u00b79', 'card \u2192 chart \u2192 keypad 4179'];
-  ctx.font = `15px ${FONT.serif}`;
-  steps.forEach((s, i) => {
-    const sx = p.x + 120 + i * 215;
-    ctx.fillStyle = 'rgba(120,240,140,0.9)';
-    ctx.beginPath();
-    ctx.arc(sx - 78, p.y + 176, 5, 0, TAU);
-    ctx.fill();
-    ctx.fillStyle = 'rgba(225,215,190,0.9)';
+  ctx.font = `italic 19px ${FONT.serif}`;
+  ctx.fillText(`Night ${state.night.no}: down the stairs, out into the fog. Clue chain ${chainProgress(state).done} of ${chainProgress(state).of}.`, cx, p.y + 110);
+  // how each lock fell tonight
+  ledger(state).forEach((row, i) => {
+    const y = p.y + 156 + i * 36;
     ctx.textAlign = 'left';
-    ctx.fillText(s, sx - 66, p.y + 177);
+    ctx.fillStyle = 'rgba(120,240,140,0.95)';
+    ctx.font = `700 18px ${FONT.serif}`;
+    ctx.fillText(row.numeral, p.x + 48, y);
+    ctx.fillStyle = '#e9d6a2';
+    ctx.font = `600 18px ${FONT.serif}`;
+    ctx.fillText(row.name, p.x + 92, y);
+    ctx.fillStyle = 'rgba(230,222,200,0.9)';
+    ctx.font = `italic 17px ${FONT.serif}`;
+    ctx.fillText(row.text, p.x + 172, y);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#9ee6a4';
+    ctx.font = `700 18px ${FONT.serif}`;
+    ctx.fillText(row.answer, p.x + p.w - 48, y);
   });
   ctx.textAlign = 'center';
-  ctx.font = `600 22px ${FONT.mono}`;
+  ctx.font = `600 21px ${FONT.mono}`;
   ctx.fillStyle = '#ffd88a';
-  ctx.fillText(`time ${formatTime(elapsed(state))}   \u00b7   hints ${state.hints.used}   \u00b7   wrong tries ${state.wrongTries}`, cx, p.y + 226);
+  ctx.fillText(`time ${formatTime(elapsed(state))}   \u00b7   hints ${state.hints.used}   \u00b7   wrong tries ${state.wrongTries}`, cx, p.y + 280);
   ctx.font = `18px ${FONT.serif}`;
   ctx.fillStyle = 'rgba(225,215,190,0.85)';
   const rank = state.hints.used === 0 && state.wrongTries === 0 ? 'Keeper\u2019s eye: not one wrong turn.' : state.hints.used === 0 ? 'No lantern needed.' : 'The lantern helped you home.';
-  ctx.fillText(rank, cx, p.y + 262);
+  ctx.fillText(rank, cx, p.y + 314);
   ctx.fillStyle = `rgba(255,214,140,${0.6 + 0.4 * Math.sin(t * 3)})`;
   ctx.font = `600 19px ${FONT.serif}`;
-  ctx.fillText('Click or press R to play again', cx, p.y + 302);
+  ctx.fillText('Click or press R for the next night', cx, p.y + 350);
   ctx.restore();
 }

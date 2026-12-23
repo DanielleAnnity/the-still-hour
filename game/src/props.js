@@ -1,13 +1,13 @@
 // props.js: the room's objects, each a function that paints it at a given place and size, so the
 // same clock, chart, dial and keypad are drawn small in the room and large in their close-ups.
 
-import { CARD_HOLES, CARD_RECT, CLOCK_TIME, SOUNDINGS, coastX } from './puzzles.js';
+import { CARD, COMPASS, LIGHTS, coastX, handTurns, holePoints } from './night.js';
 import { FONT, brass, contactShadow, glow, grain, seeded, shade, woodPanel } from './paint.js';
 
 const TAU = Math.PI * 2;
 
-/** The stopped wall clock: Arabic numerals 1 to 12, short and long hands, a red second hand. */
-export function drawClock(ctx, cx, cy, r, detail = 1) {
+/** The stopped wall clock: Arabic numerals 1 to 12, short and long hands, a red second hand, set to `time`. */
+export function drawClock(ctx, cx, cy, r, detail = 1, time = { h: 12, m: 0, s: 0 }) {
   ctx.save();
   ctx.shadowColor = 'rgba(0,0,0,0.6)';
   ctx.shadowBlur = 14 * detail;
@@ -79,10 +79,10 @@ export function drawClock(ctx, cx, cy, r, detail = 1) {
     ctx.fillText('VARROW \u00b7 GULL ROCK', cx, cy + r * 0.36);
   }
 
-  const { h, m, s } = CLOCK_TIME;
-  hand(ctx, cx, cy, ((h % 12) + m / 60) / 12, r * 0.48, r * 0.075, '#1b120a', r * 0.1);
-  hand(ctx, cx, cy, (m + s / 60) / 60, r * 0.8, r * 0.05, '#1b120a', r * 0.12);
-  hand(ctx, cx, cy, s / 60, r * 0.88, r * 0.018, '#a5221a', r * 0.22);
+  const [hourTurn, minuteTurn, secondTurn] = handTurns(time);
+  hand(ctx, cx, cy, hourTurn, r * 0.48, r * 0.075, '#1b120a', r * 0.1);
+  hand(ctx, cx, cy, minuteTurn, r * 0.8, r * 0.05, '#1b120a', r * 0.12);
+  hand(ctx, cx, cy, secondTurn, r * 0.88, r * 0.018, '#a5221a', r * 0.22);
   ctx.fillStyle = brass(ctx, cx - r * 0.08, cy - r * 0.08, cx + r * 0.08, cy + r * 0.08);
   ctx.beginPath();
   ctx.arc(cx, cy, r * 0.07, 0, TAU);
@@ -120,10 +120,43 @@ function hand(ctx, cx, cy, turn, len, width, color, tail) {
   ctx.restore();
 }
 
-/** The framed sea chart, its coast, its lighthouse, and every depth sounding; the card on top if laid. */
-export function drawChart(ctx, x, y, w, h, opts = {}) {
+/** Where the chart's paper sits inside its frame, and how chart units map to canvas pixels. */
+export function chartGeom(x, y, w, h, fontSize) {
   const frame = Math.max(6, w * 0.035);
-  const fs = opts.fontSize ?? Math.max(7, h * 0.05);
+  const ix = x + frame;
+  const iy = y + frame;
+  const iw = w - frame * 2;
+  const ih = h - frame * 2;
+  return { frame, ix, iy, iw, ih, fs: fontSize ?? Math.max(7, h * 0.05), X: (u) => ix + u * iw, Y: (v) => iy + v * ih };
+}
+
+/** A light on the chart: a star with a magenta flare. */
+function lightMark(ctx, lx, ly, fs, color = '#9b2a6a') {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(lx, ly);
+  ctx.quadraticCurveTo(lx + fs * 1.5, ly - fs * 0.9, lx + fs * 2.1, ly - fs * 0.1);
+  ctx.quadraticCurveTo(lx + fs * 1.3, ly + fs * 0.4, lx, ly);
+  ctx.fill();
+  ctx.fillStyle = '#2a1a0c';
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * TAU - Math.PI / 2;
+    const rr = i % 2 === 0 ? fs * 0.42 : fs * 0.17;
+    ctx.lineTo(lx + Math.cos(a) * rr, ly + Math.sin(a) * rr);
+  }
+  ctx.closePath();
+  ctx.fill();
+}
+
+/**
+ * The framed sea chart of the night: its coast, the three lights across the sound with their
+ * flashes, every depth sounding, and the pilot card on top when its notch sits on a light.
+ */
+export function drawChart(ctx, x, y, w, h, opts = {}) {
+  const night = opts.night;
+  const g = chartGeom(x, y, w, h, opts.fontSize);
+  const { ix, iy, iw, ih, fs, X, Y } = g;
   ctx.save();
   ctx.shadowColor = 'rgba(0,0,0,0.6)';
   ctx.shadowBlur = 12;
@@ -133,10 +166,6 @@ export function drawChart(ctx, x, y, w, h, opts = {}) {
   ctx.fillRect(x, y, w, h);
   ctx.restore();
   woodPanel(ctx, x, y, w, h, '#3a2414', 31, false);
-  const ix = x + frame;
-  const iy = y + frame;
-  const iw = w - frame * 2;
-  const ih = h - frame * 2;
   const paper = ctx.createLinearGradient(ix, iy, ix + iw, iy + ih);
   paper.addColorStop(0, '#ddcda2');
   paper.addColorStop(1, '#b49c6c');
@@ -146,8 +175,6 @@ export function drawChart(ctx, x, y, w, h, opts = {}) {
   ctx.beginPath();
   ctx.rect(ix, iy, iw, ih);
   ctx.clip();
-  const X = (u) => ix + u * iw;
-  const Y = (v) => iy + v * ih;
 
   // depth contour, then land
   ctx.strokeStyle = 'rgba(60,90,110,0.45)';
@@ -179,23 +206,16 @@ export function drawChart(ctx, x, y, w, h, opts = {}) {
   }
   ctx.restore();
 
-  // Gull Rock light on the headland: a magenta flare, and the wreck below it
-  const lx = X(coastX(0.52) - 0.015);
-  const ly = Y(0.52);
-  ctx.fillStyle = '#9b2a6a';
-  ctx.beginPath();
-  ctx.moveTo(lx, ly);
-  ctx.quadraticCurveTo(lx + fs * 1.6, ly - fs * 0.9, lx + fs * 2.2, ly - fs * 0.1);
-  ctx.quadraticCurveTo(lx + fs * 1.4, ly + fs * 0.4, lx, ly);
-  ctx.fill();
+  // our own light on the headland, dark tonight, and the wreck below it
+  const gx = X(coastX(0.52) - 0.015);
+  const gy = Y(0.52);
+  lightMark(ctx, gx, gy, fs, 'rgba(90,60,50,0.55)');
   ctx.fillStyle = '#2a1a0c';
-  ctx.beginPath();
-  ctx.arc(lx, ly, fs * 0.22, 0, TAU);
-  ctx.fill();
   ctx.font = `italic ${fs * 0.72}px ${FONT.serif}`;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
   ctx.fillText('Gull Rock Lt.', X(0.015), Y(0.6));
+  ctx.fillText('(dark)', X(0.015), Y(0.6) + fs * 0.8);
   const wx = X(coastX(0.58) + 0.03);
   const wy = Y(0.585);
   ctx.strokeStyle = '#2a1a0c';
@@ -211,10 +231,10 @@ export function drawChart(ctx, x, y, w, h, opts = {}) {
   ctx.lineTo(wx + fs * 0.3, wy + fs * 0.2);
   ctx.stroke();
 
-  // compass rose
-  const rx = X(0.86);
-  const ry = Y(0.16);
-  const rr = fs * 1.7;
+  // compass rose, on the land
+  const rx = X(COMPASS.u);
+  const ry = Y(COMPASS.v);
+  const rr = fs * 1.5;
   ctx.strokeStyle = 'rgba(60,40,20,0.8)';
   ctx.lineWidth = Math.max(0.6, fs * 0.07);
   ctx.beginPath();
@@ -230,41 +250,83 @@ export function drawChart(ctx, x, y, w, h, opts = {}) {
     ctx.fill();
   }
 
+  // the three lights across the sound, each printed with its name and flashes
+  LIGHTS.forEach((L, i) => {
+    const lx = X(L.u);
+    const ly = Y(L.v);
+    if (opts.targets) {
+      const pulse = 0.5 + 0.5 * Math.sin((opts.t ?? 0) * 4 + i);
+      ctx.strokeStyle = `rgba(255,214,120,${0.55 + 0.4 * pulse})`;
+      ctx.lineWidth = Math.max(1.5, fs * 0.16);
+      ctx.beginPath();
+      ctx.arc(lx, ly, fs * (1.05 + 0.15 * pulse), 0, TAU);
+      ctx.stroke();
+    }
+    lightMark(ctx, lx, ly, fs);
+    ctx.fillStyle = '#2a1a0c';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.font = `600 ${fs * 0.82}px ${FONT.serif}`;
+    ctx.fillText(`${L.name} Lt.`, lx + fs * 0.75, ly - fs * 0.5);
+    ctx.font = `italic ${fs * 0.82}px ${FONT.serif}`;
+    ctx.fillStyle = '#6e1f4e';
+    if (night) ctx.fillText(`Fl(${night.counts[i]})`, lx + fs * 0.75, ly + fs * 0.42);
+  });
+
   // soundings in fathoms
-  ctx.fillStyle = '#2c2218';
-  ctx.font = `italic ${fs}px ${FONT.serif}`;
-  ctx.textAlign = 'center';
-  for (const p of SOUNDINGS) ctx.fillText(p.v, X(p.x), Y(p.y));
+  if (night) {
+    ctx.fillStyle = '#2c2218';
+    ctx.font = `italic ${fs}px ${FONT.serif}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (const p of night.soundings) ctx.fillText(p.d, X(p.u), Y(p.v));
+  }
 
   if (opts.title !== false) {
     ctx.font = `${fs * 0.62}px ${FONT.serif}`;
     ctx.fillStyle = 'rgba(40,28,14,0.85)';
     ctx.textAlign = 'right';
-    ctx.fillText('THE SOUND \u2014 soundings in fathoms', X(0.97), Y(0.95));
+    ctx.textBaseline = 'middle';
+    ctx.fillText('THE SOUND \u2014 soundings in fathoms \u00b7 Fl(n): n flashes', X(0.98), Y(0.955));
   }
   grain(ctx, ix, iy, iw, ih, 5, 0.12, Math.floor((iw * ih) / 90));
   ctx.restore();
 
-  if (opts.cardLaid) drawPilotCard(ctx, ix, iy, iw, ih, fs, opts.highlight ?? 0);
+  if (opts.cardAt !== null && opts.cardAt !== undefined) drawPilotCard(ctx, g, opts.cardAt, opts.highlight ?? 0);
 }
 
-/** The brass pilot card lying over the chart: four holes, each with its numeral. */
-function drawPilotCard(ctx, ix, iy, iw, ih, fs, highlight) {
-  const hr = Math.max(4, ih * 0.06);
-  // the card is smaller than the chart: coast and soundings stay in view around it
-  const cx0 = ix + CARD_RECT.u0 * iw;
-  const cy0 = iy + CARD_RECT.v0 * ih;
-  const cw = (CARD_RECT.u1 - CARD_RECT.u0) * iw;
-  const ch = (CARD_RECT.v1 - CARD_RECT.v0) * ih;
+/** The brass pilot card lying on the chart, its notch on light i: four holes, each with its numeral. */
+function drawPilotCard(ctx, g, i, highlight) {
+  const { ix, iy, iw, ih, fs, X, Y } = g;
+  const L = LIGHTS[i];
+  const hr = Math.max(3.5, ih * 0.055);
+  const cx0 = X(L.u - CARD.w);
+  const cy0 = Y(L.v);
+  const cw = CARD.w * iw;
+  const ch = CARD.h * ih;
+  const nx = X(L.u);
+  const ny = Y(L.v);
+  const notch = hr * 1.25;
   const corner = Math.max(2, hr * 0.4);
+  const holes = holePoints(i).map((p) => ({ ...p, x: X(p.u), y: Y(p.v) }));
+  const outline = () => {
+    ctx.moveTo(cx0 + corner, cy0);
+    ctx.lineTo(nx - notch, cy0);
+    ctx.arc(nx, ny, notch, Math.PI, Math.PI / 2, true); // the notch: a quarter circle round the light
+    ctx.lineTo(nx, cy0 + ch - corner);
+    ctx.arcTo(nx, cy0 + ch, nx - corner, cy0 + ch, corner);
+    ctx.lineTo(cx0 + corner, cy0 + ch);
+    ctx.arcTo(cx0, cy0 + ch, cx0, cy0 + ch - corner, corner);
+    ctx.lineTo(cx0, cy0 + corner);
+    ctx.arcTo(cx0, cy0, cx0 + corner, cy0, corner);
+    ctx.closePath();
+  };
   ctx.save();
   ctx.beginPath();
-  ctx.roundRect(cx0, cy0, cw, ch, corner);
-  for (const hole of CARD_HOLES) {
-    const hx = ix + hole.x * iw;
-    const hy = iy + hole.y * ih - fs * 0.32;
-    ctx.moveTo(hx + hr, hy);
-    ctx.arc(hx, hy, hr, 0, TAU);
+  outline();
+  for (const hole of holes) {
+    ctx.moveTo(hole.x + hr, hole.y);
+    ctx.arc(hole.x, hole.y, hr, 0, TAU);
   }
   ctx.shadowColor = 'rgba(0,0,0,0.65)';
   ctx.shadowBlur = hr * 0.9;
@@ -275,48 +337,128 @@ function drawPilotCard(ctx, ix, iy, iw, ih, fs, highlight) {
   ctx.restore();
   ctx.save();
   ctx.beginPath();
-  ctx.roundRect(cx0, cy0, cw, ch, corner);
+  outline();
   ctx.clip();
   grain(ctx, cx0, cy0, cw, ch, 12, 0.1, Math.floor((cw * ch) / 140));
   ctx.restore();
   ctx.save();
-  ctx.strokeStyle = 'rgba(70,40,8,0.85)';
-  ctx.lineWidth = Math.max(1, hr * 0.08);
-  ctx.beginPath();
-  ctx.roundRect(cx0 + hr * 0.25, cy0 + hr * 0.25, cw - hr * 0.5, ch - hr * 0.5, corner * 0.7);
-  ctx.stroke();
-  ctx.font = `700 ${Math.max(7, fs * 1.3)}px ${FONT.serif}`;
+  ctx.font = `700 ${Math.max(7, fs * 1.25)}px ${FONT.serif}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  for (const hole of CARD_HOLES) {
-    const hx = ix + hole.x * iw;
-    const hy = iy + hole.y * ih - fs * 0.32;
+  for (const hole of holes) {
     ctx.strokeStyle = 'rgba(60,35,8,0.9)';
     ctx.lineWidth = Math.max(1, hr * 0.12);
     ctx.beginPath();
-    ctx.arc(hx, hy, hr * 1.05, 0, TAU);
+    ctx.arc(hole.x, hole.y, hr * 1.05, 0, TAU);
     ctx.stroke();
     if (highlight > 0) {
       ctx.strokeStyle = `rgba(255,230,160,${0.6 * highlight})`;
       ctx.lineWidth = Math.max(1, hr * 0.16);
       ctx.beginPath();
-      ctx.arc(hx, hy, hr * 1.2, 0, TAU);
+      ctx.arc(hole.x, hole.y, hr * 1.22, 0, TAU);
       ctx.stroke();
     }
-    // the numeral, struck into the brass
+    // the numeral, struck into the brass on its own side of the hole
+    const [ox, oy] = { up: [0, -1.85], down: [0, 1.85], left: [-2.1, 0], right: [2.1, 0] }[hole.side];
     ctx.fillStyle = 'rgba(255,236,180,0.35)';
-    ctx.fillText(hole.numeral, hx - hr * 2.05 + 1, hy - hr * 0.95 + 1);
+    ctx.fillText(hole.numeral, hole.x + ox * hr + 1, hole.y + oy * hr + 1);
     ctx.fillStyle = 'rgba(48,26,4,0.95)';
-    ctx.fillText(hole.numeral, hx - hr * 2.05, hy - hr * 0.95);
+    ctx.fillText(hole.numeral, hole.x + ox * hr, hole.y + oy * hr);
   }
   // rivets at the card's corners
   ctx.fillStyle = 'rgba(60,35,10,0.8)';
-  for (const [u, v] of [[0.04, 0.05], [0.96, 0.05], [0.04, 0.95], [0.96, 0.95]]) {
+  for (const [u, v] of [[0.05, 0.05], [0.05, 0.95], [0.95, 0.95]]) {
     ctx.beginPath();
-    ctx.arc(cx0 + u * cw, cy0 + v * ch, Math.max(1.5, hr * 0.18), 0, TAU);
+    ctx.arc(cx0 + u * cw, cy0 + v * ch, Math.max(1.2, hr * 0.16), 0, TAU);
     ctx.fill();
   }
   ctx.restore();
+}
+
+/** One of the three emblems (anchor, gull, star), as tags on the keys and on the drawer's lock plate. */
+export function drawEmblem(ctx, kind, cx, cy, s, color) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.scale(s / 20, s / 20);
+  ctx.strokeStyle = color;
+  ctx.fillStyle = color;
+  ctx.lineWidth = 2.2;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  if (kind === 'anchor') {
+    ctx.beginPath();
+    ctx.arc(0, -7, 2.6, 0, TAU);
+    ctx.moveTo(0, -4.4);
+    ctx.lineTo(0, 8);
+    ctx.moveTo(-5, -2);
+    ctx.lineTo(5, -2);
+    ctx.moveTo(-7, 3);
+    ctx.quadraticCurveTo(-6, 9, 0, 9);
+    ctx.quadraticCurveTo(6, 9, 7, 3);
+    ctx.stroke();
+  } else if (kind === 'gull') {
+    ctx.beginPath();
+    ctx.moveTo(-9, -1);
+    ctx.quadraticCurveTo(-4.5, -7, 0, 1);
+    ctx.quadraticCurveTo(4.5, -7, 9, -1);
+    ctx.stroke();
+  } else {
+    ctx.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * TAU - Math.PI / 2;
+      const r = i % 2 === 0 ? 9 : 3.8;
+      ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+    }
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+/** A brass key with a round tag bearing its emblem; `turn` rotates it about its bow. */
+export function drawKey(ctx, cx, cy, size, turn, emblem, opts = {}) {
+  const s = size / 100;
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(turn);
+  ctx.scale(s, s);
+  ctx.shadowColor = 'rgba(0,0,0,0.55)';
+  ctx.shadowBlur = 10;
+  ctx.shadowOffsetY = 6;
+  ctx.fillStyle = brass(ctx, -20, -20, 20, 90, opts.dim ?? 1);
+  // bow
+  ctx.beginPath();
+  ctx.arc(0, 0, 18, 0, TAU);
+  ctx.arc(0, 0, 8, 0, TAU, true);
+  ctx.fill('evenodd');
+  // shank and bit
+  ctx.fillRect(-4.5, 16, 9, 64);
+  ctx.fillRect(4, 62, 14, 7);
+  ctx.fillRect(4, 74, 10, 6);
+  ctx.restore();
+  if (emblem) {
+    // the tag hangs beside the shank on a short string
+    const rot = (u, v) => ({ x: cx + (u * Math.cos(turn) - v * Math.sin(turn)) * s, y: cy + (u * Math.sin(turn) + v * Math.cos(turn)) * s });
+    const tag = rot(31, 42);
+    const tie = rot(12, 12);
+    const tx = tag.x;
+    const ty = tag.y;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(40,30,20,0.8)';
+    ctx.lineWidth = Math.max(1, 2 * s);
+    ctx.beginPath();
+    ctx.moveTo(tie.x, tie.y);
+    ctx.lineTo(tx, ty);
+    ctx.stroke();
+    ctx.fillStyle = '#e8dcbc';
+    ctx.shadowColor = 'rgba(0,0,0,0.5)';
+    ctx.shadowBlur = 6 * s;
+    ctx.beginPath();
+    ctx.arc(tx, ty, 16 * s, 0, TAU);
+    ctx.fill();
+    ctx.restore();
+    drawEmblem(ctx, emblem, tx, ty, 22 * s, '#3a2614');
+  }
 }
 
 /** The chest's rotary dial, numbers 1 to 12 laid out like the clock face. */
@@ -636,7 +778,7 @@ export function drawKeypadBox(ctx, box, entry, open, t) {
 }
 
 /** The desk drawer front, pulled out toward the player by `open` (0..1). */
-export function drawDrawer(ctx, box, open) {
+export function drawDrawer(ctx, box, open, emblem) {
   const dy = 14 * open;
   const grow = 1 + 0.06 * open;
   const w = box.w * grow;
@@ -666,9 +808,17 @@ export function drawDrawer(ctx, box, open) {
   ctx.strokeStyle = 'rgba(20,10,4,0.8)';
   ctx.lineWidth = 2;
   ctx.strokeRect(x + 1, y + 1, w - 2, h - 2);
-  // escutcheon and keyhole
+  // escutcheon and keyhole, with the lock plate's engraved emblem beside it
   const kx = x + w / 2;
   const ky = y + h / 2;
+  if (emblem) {
+    const px = kx - 34;
+    ctx.fillStyle = brass(ctx, px - 13, ky - 11, px + 13, ky + 11, 0.85);
+    ctx.beginPath();
+    ctx.roundRect(px - 13, ky - 11, 26, 22, 4);
+    ctx.fill();
+    drawEmblem(ctx, emblem, px, ky + 0.5, 15, 'rgba(40,24,8,0.9)');
+  }
   ctx.fillStyle = brass(ctx, kx - 10, ky - 14, kx + 10, ky + 14);
   ctx.beginPath();
   ctx.ellipse(kx, ky, 9, 13, 0, 0, TAU);
@@ -679,7 +829,7 @@ export function drawDrawer(ctx, box, open) {
   ctx.fill();
   ctx.fillRect(kx - 1.5, ky - 2, 3, 8);
   if (open > 0.5) {
-    // the key left in the lock
+    // the key ring left hanging in the lock
     ctx.fillStyle = brass(ctx, kx - 6, ky - 2, kx + 6, ky + 20);
     ctx.fillRect(kx - 1.6, ky - 3, 3.2, 12);
     ctx.beginPath();

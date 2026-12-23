@@ -1,7 +1,7 @@
 // hints.js: the keeper's lantern. It stays cold while the player is making progress and only
 // wakes once the room has stalled, then gives a nudge first and the plain answer after.
 
-import { HINTS } from './puzzles.js';
+import { hintsFor } from './puzzles.js';
 import { STALL_FIRST, STALL_NEXT, say, stage } from './state.js';
 import { sfx } from './audio.js';
 
@@ -31,7 +31,7 @@ export function askHint(state, now) {
     else say(state, `The keeper\u2019s lantern is still cold. Keep looking (${Math.max(1, left)}s).`, now);
     return;
   }
-  const lines = HINTS[stage(state)];
+  const lines = hintsFor(stage(state), state.night);
   const text = lines[Math.min(state.hints.tier, lines.length - 1)];
   state.hints.tier++;
   state.hints.used++;

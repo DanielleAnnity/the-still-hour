@@ -3,7 +3,8 @@
 
 import { BACKDROP, ROOM, VIEW } from './layout.js';
 import { createState, startGame, say } from './state.js';
-import { clickItem, closeCloseup, examine, pressKey, setDial, turnDial, useItem } from './rules.js';
+import { chooseKey, clickItem, closeCloseup, examine, layCard, liftCard, pressKey, setDial, turnDial, useItem, watchWindow } from './rules.js';
+import { makeNight, randomNight } from './night.js';
 import { askHint, watchHint } from './hints.js';
 import { spotAt } from './hotspots.js';
 import { DIAL_BIG, closeupHit, drawCloseup } from './closeups.js';
@@ -16,9 +17,11 @@ import { setMuted, wakeAudio } from './audio.js';
 
 const canvas = document.getElementById('room');
 const ctx = canvas.getContext('2d');
-const state = createState();
+const params = new URLSearchParams(location.search);
+const shot = params.get('shot');
+const fixedNight = params.get('night') ? Number(params.get('night')) : null;
+const state = createState(fixedNight ? makeNight(fixedNight) : randomNight());
 const art = { backdrop: null };
-const shot = new URLSearchParams(location.search).get('shot');
 let drag = null;
 let restartArmedAt = -10;
 
@@ -57,6 +60,7 @@ function update(t, dt) {
   if (state.phase === 'play') {
     if (state.doorOpen && !state.endedAt) state.endedAt = t;
     if (state.doorOpen && state.anim.door >= 0.98) state.phase = 'escaped';
+    watchWindow(state, t);
     watchHint(state);
   }
 }
@@ -67,7 +71,7 @@ function render(t) {
   drawRoom(ctx, state, art, t);
   drawHud(ctx, state, t);
   if (state.closeup) drawCloseup(ctx, state, art, t);
-  if (state.phase === 'title') drawTitleScreen(ctx, t);
+  if (state.phase === 'title') drawTitleScreen(ctx, state, t);
   if (state.phase === 'escaped') drawEscapeScreen(ctx, state, t);
   drawCursorItem(ctx, state);
   canvas.style.cursor = state.hover || state.closeup ? 'pointer' : 'default';
@@ -78,8 +82,10 @@ function toggleMute() {
   setMuted(state.muted);
 }
 
-function begin() {
-  startGame(state, now());
+/** Starts the room: the same night again, or a new one (after an escape, or N on the title). */
+function begin(nextNight = false) {
+  const night = nextNight ? (fixedNight ? makeNight(state.night.no + 1) : randomNight()) : state.night;
+  startGame(state, now(), night);
 }
 
 const handlers = {
@@ -108,7 +114,7 @@ const handlers = {
     state.mouse.down = true;
     if (state.phase === 'title') return begin();
     if (state.phase === 'escaped') {
-      if (t - state.endedAt > 2) begin();
+      if (t - state.endedAt > 2) begin(true);
       return;
     }
     if (button === 2) {
@@ -122,7 +128,9 @@ const handlers = {
       else if (hit.type === 'turn') turnDial(state, hit.dir);
       else if (hit.type === 'set') setDial(state, t);
       else if (hit.type === 'key') pressKey(state, hit.key, t);
-      else if (hit.type === 'layCard') useItem(state, 'card', 'chart', t);
+      else if (hit.type === 'layCard') layCard(state, hit.light, t);
+      else if (hit.type === 'liftCard') liftCard(state, t);
+      else if (hit.type === 'chooseKey') chooseKey(state, hit.emblem, t);
       else if (hit.type === 'dialDrag') drag = { angle: Math.atan2(y - DIAL_BIG.cy, x - DIAL_BIG.cx), acc: 0 };
       return;
     }
@@ -154,10 +162,11 @@ const handlers = {
     const k = key.length === 1 ? key.toLowerCase() : key;
     if (state.phase === 'title') {
       if (k === 'Enter' || k === ' ') begin();
+      if (k === 'n') state.night = fixedNight ? makeNight(state.night.no + 1) : randomNight();
       return true;
     }
     if (state.phase === 'escaped') {
-      if ((k === 'r' || k === 'Enter') && t - state.endedAt > 2) begin();
+      if ((k === 'r' || k === 'Enter') && t - state.endedAt > 2) begin(true);
       return true;
     }
     if (k === 'm') return toggleMute(), true;
@@ -199,7 +208,7 @@ async function boot() {
   window.addEventListener('resize', fitCanvas);
   art.backdrop = await loadImage(BACKDROP.src);
   if (shot) {
-    const t = applyShot(state, shot);
+    const t = applyShot(state, shot, fixedNight ?? undefined);
     update(t, 0);
     render(t);
     window.__shotReady = true;

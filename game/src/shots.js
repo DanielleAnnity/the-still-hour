@@ -1,68 +1,81 @@
 // shots.js: fixed scenes for the screenshots (?shot=cover, dial, chart, escaped), each built by
-// playing the room's own rules into a known state, so every picture is the real game.
+// playing the room's own rules into a known state on a fixed night, so every picture is the real game.
 
-import { DIAL_CODE } from './puzzles.js';
 import { SPOTS } from './layout.js';
-import { createState, giveItem, startGame } from './state.js';
+import { FLASH, flashPeriod, makeNight } from './night.js';
+import { createState, startGame } from './state.js';
+import { chooseKey, closeCloseup, examine, layCard, openCloseup, pressKey, setDial, useItem } from './rules.js';
 
-/** The frozen moment each shot is drawn at (seconds), so fog and flame are the same every run. */
-export const SHOT_TIME = 200;
+/** The night every screenshot shows. */
+export const SHOT_NIGHT = 504;
 
-export function applyShot(state, name) {
-  const t = SHOT_TIME;
-  Object.assign(state, createState());
-  startGame(state, t - 277);
+/** A moment when the far light is at the top of a flash, so the porthole shows it. */
+function flashMoment(count) {
+  return flashPeriod(count) * 40 + FLASH.gap + FLASH.on / 2;
+}
+
+export function applyShot(state, name, nightNo = SHOT_NIGHT) {
+  const night = makeNight(nightNo);
+  const t = flashMoment(night.windowCount);
+  Object.assign(state, createState(night));
+  startGame(state, t - 277, night);
   state.now = t;
   state.muted = true;
-  // the first lock: coat searched, key turned in the drawer, the log page read
-  state.coatSearched = true;
-  state.drawerOpen = true;
+  // lock I: the coat's key ring, the lock plate, one wrong key, then the matching one; the log read
+  examine(state, 'coat', t);
+  examine(state, 'drawer', t);
+  useItem(state, 'ring', 'drawer', t);
+  chooseKey(state, night.emblem === 'star' ? 'anchor' : 'star', t);
+  chooseKey(state, night.emblem, t);
+  openCloseup(state, 'log', t);
+  examine(state, 'clock', t);
+  closeCloseup(state);
   state.anim.drawer = 1;
-  giveItem(state, 'log');
-  state.used = ['key'];
-  state.wrongTries = 1;
-  if (name === 'cover') {
-    state.chestOpen = true;
-    state.anim.chest = 1;
-    state.dial.turns = DIAL_CODE[2];
-    state.dial.shown = DIAL_CODE[2];
-    giveItem(state, 'card');
-    state.selected = 'card';
-    state.mouse = { x: SPOTS.chart.x + 96, y: SPOTS.chart.y + 120, down: false };
-    state.hover = 'chart';
-    state.message = { text: 'Log: \u201cThe card inside reads my chart as a pilot reads it: hole by hole, I to IV.\u201d', at: t - 1 };
-    state.hints.lastProgressAt = t - 20;
-  } else if (name === 'dial') {
-    state.dial.turns = 14; // the notch on 2: 7 is set, 2 is next
-    state.dial.shown = 13.82;
-    state.dial.entered = [7];
-    state.closeup = 'dial';
-    state.closeupAt = t - 5;
+  const code = night.dialCode;
+  if (name === 'dial') {
+    state.dial.entered = [code[0]];
+    state.dial.turns = code[1] + 12; // the notch on the second number, about to be set
+    state.dial.shown = code[1] + 12 - 0.18;
+    openCloseup(state, 'dial', t - 5);
     state.message = { text: '', at: 0 };
-  } else if (name === 'chart') {
-    state.chestOpen = true;
-    state.anim.chest = 1;
-    state.cardLaid = true;
-    state.used = ['key', 'card'];
-    state.dial.turns = 9;
-    state.dial.shown = 9;
-    state.closeup = 'chart';
-    state.closeupAt = t - 0.6;
-    state.hints.used = 1;
-  } else if (name === 'escaped') {
-    state.chestOpen = true;
-    state.anim.chest = 1;
-    state.cardLaid = true;
-    state.used = ['key', 'card'];
-    state.dial.turns = 9;
-    state.dial.shown = 9;
-    state.doorOpen = true;
-    state.anim.door = 1;
-    state.keypad.entry = '4179';
-    state.hints.used = 1;
-    state.phase = 'escaped';
-    state.endedAt = t - 5;
-    state.startedAt = state.endedAt - 402;
+    return t;
   }
+  // lock II: the dial set to the stopped moment; the torn half of the log read
+  for (const n of code) {
+    state.dial.turns = n;
+    setDial(state, t);
+  }
+  state.dial.shown = state.dial.turns;
+  state.anim.chest = 1;
+  openCloseup(state, 'log', t);
+  closeCloseup(state);
+  // the far light watched for one turn, the chart looked at
+  openCloseup(state, 'window', t - 10);
+  state.counted = true;
+  openCloseup(state, 'chart', t);
+  closeCloseup(state);
+  if (name === 'cover') {
+    state.selected = 'card';
+    state.mouse = { x: SPOTS.chart.x + 70, y: SPOTS.chart.y + 132, down: false };
+    state.hover = 'chart';
+    state.message = { text: 'Log: \u201cSet its notch on the light that answers my window: count it, and the chart will name it.\u201d', at: t - 1 };
+    state.hints.lastProgressAt = t - 20;
+    return t;
+  }
+  layCard(state, night.windowLight, t);
+  state.hints.used = 1;
+  if (name === 'chart') {
+    openCloseup(state, 'chart', t - 0.6);
+    return t;
+  }
+  // lock III: the four soundings, I to IV
+  openCloseup(state, 'keypad', t);
+  for (const k of night.doorCode) pressKey(state, k, t);
+  pressKey(state, 'E', t);
+  closeCloseup(state);
+  state.anim.door = 1;
+  state.phase = 'escaped';
+  state.endedAt = t - 5;
+  state.startedAt = state.endedAt - 402;
   return t;
 }

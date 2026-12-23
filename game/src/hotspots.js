@@ -25,9 +25,9 @@ export function spotLabel(state, id) {
     case 'drawer': return state.drawerOpen ? 'Desk drawer \u2014 open' : 'Desk drawer \u2014 locked';
     case 'lamp': return 'Oil lamp';
     case 'clock': return 'Wall clock \u2014 stopped';
-    case 'chart': return 'Sea chart';
+    case 'chart': return state.cardAt !== null ? 'Sea chart \u2014 card laid' : 'Sea chart \u2014 three lights';
     case 'coat': return state.coatSearched ? 'Oilskin coat \u2014 searched' : 'Oilskin coat';
-    case 'window': return 'Porthole';
+    case 'window': return state.counted ? `Porthole \u2014 the far light, \u00d7${state.night.windowCount}` : 'Porthole \u2014 the far light';
     case 'door': return state.doorOpen ? 'The stairs down' : 'Door \u2014 bolted';
     case 'desk': return 'Keeper\u2019s desk';
     default: return '';

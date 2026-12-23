@@ -1,9 +1,10 @@
 // closeups.js: the close-up panels that open over the room (clock, chart, log page, chest dial,
-// door keypad and porthole), and what a click inside each one means.
+// door keypad, porthole and the key ring at the drawer lock), and what a click inside each one means.
 
 import { BACKDROP, PANEL, SPOTS } from './layout.js';
-import { DIAL_CODE, LOG_PAGE, LOG_DIAL_LINES } from './puzzles.js';
-import { drawChart, drawClock, drawDial } from './props.js';
+import { LOG_BOTTOM, LOG_DIAL_LINES, NUMBER_WORDS, formatClock, logTop } from './puzzles.js';
+import { EMBLEMS, LIGHTS, flashPeriod } from './night.js';
+import { chartGeom, drawChart, drawClock, drawDial, drawEmblem, drawKey } from './props.js';
 import { drawPortholeWeather } from './room.js';
 import { FONT, brass, glow, grain, woodPanel } from './paint.js';
 import { hasItem } from './state.js';
@@ -17,6 +18,7 @@ const TITLES = {
   dial: 'The sea chest\u2019s dial',
   keypad: 'The door keypad',
   window: 'Through the porthole',
+  keys: 'The desk drawer\u2019s lock',
 };
 
 const CLOSE = { x: PANEL.x + PANEL.w - 48, y: PANEL.y + 12, w: 36, h: 36 };
@@ -28,7 +30,19 @@ const DIAL_BUTTONS = {
 };
 const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'C', '0', 'E'];
 const KEY = { x0: 497, y0: 236, w: 86, h: 64, gap: 14 };
-const LAY_CARD = { x: 520, y: 590, w: 240, h: 40 };
+const CHART_BIG = { x: 262, y: 102, w: 756, h: 470, fs: 17 };
+export const LIFT = { x: 262, y: 580, w: 180, h: 34 };
+
+/** The three keys hanging from the ring in the drawer-lock close-up. */
+export function keyChoiceBox(i) {
+  return { x: 580 + i * 145, y: 190, w: 120, h: 240, emblem: EMBLEMS[i] };
+}
+
+/** Where light i sits in the chart close-up, in canvas pixels. */
+export function chartLightPoint(i) {
+  const g = chartGeom(CHART_BIG.x, CHART_BIG.y, CHART_BIG.w, CHART_BIG.h, CHART_BIG.fs);
+  return { x: g.X(LIGHTS[i].u), y: g.Y(LIGHTS[i].v) };
+}
 
 function inBox(b, x, y) {
   return x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h;
@@ -52,7 +66,18 @@ export function closeupHit(state, x, y) {
   if (state.closeup === 'keypad' && !state.doorOpen) {
     for (let i = 0; i < KEYS.length; i++) if (inBox(keyBox(i), x, y)) return { type: 'key', key: KEYS[i] };
   }
-  if (state.closeup === 'chart' && !state.cardLaid && hasItem(state, 'card') && inBox(LAY_CARD, x, y)) return { type: 'layCard' };
+  if (state.closeup === 'keys' && !state.drawerOpen) {
+    for (let i = 0; i < 3; i++) if (inBox(keyChoiceBox(i), x, y)) return { type: 'chooseKey', emblem: EMBLEMS[i] };
+  }
+  if (state.closeup === 'chart') {
+    if (state.cardAt === null && hasItem(state, 'card')) {
+      for (let i = 0; i < LIGHTS.length; i++) {
+        const p = chartLightPoint(i);
+        if (Math.hypot(x - p.x, y - p.y) < 30) return { type: 'layCard', light: i };
+      }
+    }
+    if (state.cardAt !== null && !state.doorOpen && inBox(LIFT, x, y)) return { type: 'liftCard' };
+  }
   return { type: 'none' };
 }
 
@@ -74,12 +99,13 @@ export function drawCloseup(ctx, state, art, t) {
   ctx.scale(0.96 + 0.04 * ease, 0.96 + 0.04 * ease);
   ctx.translate(-640, -349);
   drawPanelFrame(ctx, TITLES[which] ?? '');
-  if (which === 'clock') drawClockView(ctx);
+  if (which === 'clock') drawClockView(ctx, state);
   else if (which === 'chart') drawChartView(ctx, state, t);
-  else if (which === 'log') drawLogView(ctx);
+  else if (which === 'log') drawLogView(ctx, state);
   else if (which === 'dial') drawDialView(ctx, state, t);
   else if (which === 'keypad') drawKeypadView(ctx, state, t);
-  else if (which === 'window') drawWindowView(ctx, art, t);
+  else if (which === 'window') drawWindowView(ctx, state, art, t);
+  else if (which === 'keys') drawKeysView(ctx, state, t);
   ctx.restore();
 }
 
@@ -133,80 +159,108 @@ function caption(ctx, text, y = PANEL.y + PANEL.h - 28) {
   ctx.fillText(text, 640, y);
 }
 
-function drawClockView(ctx) {
+function button(ctx, b, label) {
+  ctx.fillStyle = brass(ctx, b.x, b.y, b.x + b.w, b.y + b.h, 0.8);
+  ctx.beginPath();
+  ctx.roundRect(b.x, b.y, b.w, b.h, 8);
+  ctx.fill();
+  ctx.fillStyle = '#2a1a06';
+  ctx.font = `600 17px ${FONT.serif}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, b.x + b.w / 2, b.y + b.h / 2 + 1);
+}
+
+function drawClockView(ctx, state) {
   woodPanel(ctx, PANEL.x + 14, PANEL.y + 60, PANEL.w - 28, PANEL.h - 116, '#26363a', 140, true);
   ctx.fillStyle = 'rgba(8,14,16,0.55)';
   ctx.fillRect(PANEL.x + 14, PANEL.y + 60, PANEL.w - 28, PANEL.h - 116);
-  drawClock(ctx, 640, 330, 200, 2);
+  drawClock(ctx, 640, 330, 200, 2, state.night.clock);
   glow(ctx, 760, 220, 300, '255,170,90', 0.08);
-  caption(ctx, 'It stopped, and no one wound it again. Each hand rests on a number.');
+  caption(ctx, `Stopped at ${formatClock(state.night.clock)}, and no one wound it again. Each hand rests on a number.`);
 }
 
 function drawChartView(ctx, state, t) {
-  const highlight = state.cardLaid ? Math.max(0, 1 - (t - (state.closeupAt ?? t)) / 2.5) : 0;
-  drawChart(ctx, 262, 102, 756, 470, { cardLaid: state.cardLaid, fontSize: 17, highlight: 0.4 + 0.6 * highlight });
-  if (state.cardLaid) {
-    caption(ctx, 'Four soundings show through the card. Read them as a pilot does: I, II, III, IV.', PANEL.y + PANEL.h - 22);
-  } else if (hasItem(state, 'card')) {
-    ctx.fillStyle = brass(ctx, LAY_CARD.x, LAY_CARD.y, LAY_CARD.x + LAY_CARD.w, LAY_CARD.y + LAY_CARD.h);
-    ctx.beginPath();
-    ctx.roundRect(LAY_CARD.x, LAY_CARD.y, LAY_CARD.w, LAY_CARD.h, 8);
-    ctx.fill();
-    ctx.fillStyle = '#2a1a06';
-    ctx.font = `600 17px ${FONT.serif}`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('Lay the pilot card on it', LAY_CARD.x + LAY_CARD.w / 2, LAY_CARD.y + LAY_CARD.h / 2 + 1);
+  const choosing = state.cardAt === null && hasItem(state, 'card');
+  const highlight = state.cardAt !== null ? Math.max(0, 1 - (t - (state.closeupAt ?? t)) / 2.5) : 0;
+  drawChart(ctx, CHART_BIG.x, CHART_BIG.y, CHART_BIG.w, CHART_BIG.h, {
+    night: state.night,
+    cardAt: state.cardAt,
+    fontSize: CHART_BIG.fs,
+    highlight: 0.4 + 0.6 * highlight,
+    targets: choosing,
+    t,
+  });
+  if (state.cardAt !== null) {
+    if (!state.doorOpen) button(ctx, LIFT, 'Lift the card');
+    caption(ctx, `The notch sits on ${LIGHTS[state.cardAt].name} light. Read the holes as a pilot does: I, II, III, IV.`, PANEL.y + PANEL.h - 16);
+  } else if (choosing) {
+    caption(ctx, 'Click a light to set the pilot card\u2019s notch on it.', PANEL.y + PANEL.h - 30);
   } else {
-    caption(ctx, 'Dozens of depth soundings, in fathoms. Too many numbers to mean anything alone.', PANEL.y + PANEL.h - 22);
+    caption(ctx, 'Three lights, each printed with its flashes. Dozens of soundings, too many to mean anything alone.', PANEL.y + PANEL.h - 30);
   }
 }
 
-function drawLogView(ctx) {
+/** The log page: the top half from the drawer, joined by the bottom half from the chest once found. */
+function drawLogView(ctx, state) {
+  const top = logTop(state.night);
+  const whole = state.logWhole;
   ctx.save();
   ctx.translate(640, 352);
   ctx.rotate(-0.015);
   const w = 600;
   const h = 500;
+  const tearY = 22;
+  const paper = (y0, y1, tornTop, tornBottom) => {
+    const g = ctx.createLinearGradient(-w / 2, y0, w / 2, y1);
+    g.addColorStop(0, '#e6d9b8');
+    g.addColorStop(1, '#bfa97c');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.moveTo(-w / 2, y0);
+    if (tornTop) for (let i = 0; i <= 30; i++) ctx.lineTo(-w / 2 + (i * w) / 30, y0 + ((i * 7) % 5) * 2 - 4);
+    else ctx.lineTo(w / 2, y0 + 6);
+    ctx.lineTo(w / 2, y1);
+    if (tornBottom) for (let i = 30; i >= 0; i--) ctx.lineTo(-w / 2 + (i * w) / 30, y1 + ((i * 7) % 5) * 2 - 4);
+    else ctx.lineTo(-w / 2, y1);
+    ctx.closePath();
+    ctx.fill();
+  };
   ctx.shadowColor = 'rgba(0,0,0,0.6)';
   ctx.shadowBlur = 24;
   ctx.shadowOffsetY = 10;
-  const g = ctx.createLinearGradient(-w / 2, -h / 2, w / 2, h / 2);
-  g.addColorStop(0, '#e6d9b8');
-  g.addColorStop(1, '#bfa97c');
-  ctx.fillStyle = g;
-  ctx.beginPath();
-  ctx.moveTo(-w / 2, -h / 2);
-  ctx.lineTo(w / 2, -h / 2 + 6);
-  // the torn edge
-  for (let i = 0; i <= 24; i++) ctx.lineTo(w / 2 - (i % 2) * 9 - (i % 3) * 3, -h / 2 + 6 + (i * (h - 6)) / 24);
-  ctx.lineTo(-w / 2, h / 2);
-  ctx.closePath();
-  ctx.fill();
-  ctx.shadowColor = 'transparent';
-  ctx.strokeStyle = 'rgba(80,110,140,0.28)';
-  ctx.lineWidth = 1;
-  for (let ly = -h / 2 + 78; ly < h / 2 - 20; ly += 32) {
-    ctx.beginPath();
-    ctx.moveTo(-w / 2 + 20, ly + 6);
-    ctx.lineTo(w / 2 - 24, ly + 6);
-    ctx.stroke();
+  paper(-h / 2, tearY, false, true);
+  if (whole) {
+    ctx.save();
+    ctx.translate(4, 6);
+    ctx.rotate(0.008);
+    paper(tearY, h / 2, true, false);
+    ctx.restore();
   }
-  grain(ctx, -w / 2, -h / 2, w, h, 66, 0.12, 2400);
+  ctx.shadowColor = 'transparent';
+  grain(ctx, -w / 2, -h / 2, w, whole ? h : h / 2 + tearY, 66, 0.12, 2400);
   ctx.fillStyle = '#2a2218';
   ctx.font = `20px ${FONT.hand}`;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
-  ctx.fillText(LOG_PAGE.title, -w / 2 + 34, -h / 2 + 48);
+  ctx.fillText(top.title, -w / 2 + 34, -h / 2 + 46);
   ctx.font = `17px ${FONT.hand}`;
-  let ly = -h / 2 + 80;
-  for (const line of LOG_PAGE.lines) {
-    ctx.fillText(line, -w / 2 + 34, ly);
-    ly += 32;
+  top.lines.forEach((line, i) => ctx.fillText(line, -w / 2 + 34, -h / 2 + 82 + i * 30));
+  if (whole) {
+    ctx.save();
+    ctx.translate(4, 6);
+    ctx.rotate(0.008);
+    LOG_BOTTOM.lines.forEach((line, i) => ctx.fillText(line, -w / 2 + 30, tearY + 52 + i * 30));
+    ctx.font = `18px ${FONT.hand}`;
+    ctx.textAlign = 'right';
+    ctx.fillText(LOG_BOTTOM.sign, w / 2 - 40, h / 2 - 30);
+    ctx.restore();
+  } else {
+    ctx.font = `italic 16px ${FONT.serif}`;
+    ctx.fillStyle = 'rgba(230,214,170,0.75)';
+    ctx.textAlign = 'center';
+    ctx.fillText('The rest of the page has been torn away.', 0, tearY + 60);
   }
-  ctx.font = `18px ${FONT.hand}`;
-  ctx.textAlign = 'right';
-  ctx.fillText(LOG_PAGE.sign, w / 2 - 40, h / 2 - 22);
   ctx.restore();
 }
 
@@ -237,7 +291,7 @@ function drawDialView(ctx, state, t) {
 
 /** Beside the dial: the log's line about the chest (once found) and the stopped clock it points to. */
 function drawDialNotes(ctx, state) {
-  const read = hasItem(state, 'log');
+  const read = state.logRead;
   const p = { x: 244, y: 114, w: 262, h: 188 };
   ctx.save();
   ctx.translate(p.x + p.w / 2, p.y + p.h / 2);
@@ -251,7 +305,6 @@ function drawDialNotes(ctx, state) {
   ctx.fillStyle = g;
   ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
   ctx.shadowColor = 'transparent';
-  ctx.fillStyle = '#2a2218';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
   ctx.font = `italic 13px ${FONT.serif}`;
@@ -262,7 +315,7 @@ function drawDialNotes(ctx, state) {
   const lines = read ? LOG_DIAL_LINES : ['Twelve numbers,', 'like a clock face.'];
   lines.forEach((line, i) => ctx.fillText(line, -p.w / 2 + 16, -p.h / 2 + 58 + i * 32));
   ctx.restore();
-  drawClock(ctx, 374, 420, 70, 1);
+  drawClock(ctx, 374, 420, 70, 1, state.night.clock);
   ctx.fillStyle = 'rgba(230,214,170,0.85)';
   ctx.font = `italic 15px ${FONT.serif}`;
   ctx.textAlign = 'center';
@@ -273,14 +326,15 @@ function drawDialNotes(ctx, state) {
 /** Right of the dial: the numbers set so far, lit amber, then green when the lock drops or red when it jams. */
 function drawDialEntered(ctx, state, flash) {
   const d = state.dial;
+  const code = state.night.dialCode;
   ctx.fillStyle = 'rgba(230,214,170,0.85)';
   ctx.font = `600 13px ${FONT.serif}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText('SET SO FAR', 984, 150);
-  for (let i = 0; i < DIAL_CODE.length; i++) {
+  for (let i = 0; i < code.length; i++) {
     const cy = 196 + i * 78;
-    const value = state.chestOpen ? DIAL_CODE[i] : d.entered[i];
+    const value = state.chestOpen ? code[i] : d.entered[i];
     const rgb = flash === 'bad' ? '240,70,50' : flash === 'good' || state.chestOpen ? '120,240,140' : '255,190,90';
     ctx.fillStyle = '#120b05';
     ctx.strokeStyle = value !== undefined || flash ? `rgba(${rgb},0.9)` : 'rgba(201,161,77,0.35)';
@@ -330,7 +384,7 @@ function drawKeypadView(ctx, state, t) {
     ctx.font = `700 46px ${FONT.serif}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    const ch = state.doorOpen ? '4179'[i] : pad.entry[i] ?? '\u2013';
+    const ch = state.doorOpen ? state.night.doorCode[i] : pad.entry[i] ?? '\u2013';
     ctx.fillText(ch, dx + 24, 170);
   }
   const hoverKey = keyAt(state.mouse.x, state.mouse.y);
@@ -362,10 +416,11 @@ function drawKeypadView(ctx, state, t) {
   caption(ctx, state.doorOpen ? 'The bolt is drawn.' : 'Type digits on your keyboard or click \u00b7 Enter to try \u00b7 Backspace to clear', PANEL.y + PANEL.h - 22);
 }
 
-function drawWindowView(ctx, art, t) {
+function drawWindowView(ctx, state, art, t) {
   const win = { cx: 640, cy: 336, r: 236 };
   const s = BACKDROP.scale;
   const sw = SPOTS.window;
+  const count = state.night.windowCount;
   ctx.save();
   ctx.beginPath();
   ctx.arc(win.cx, win.cy, win.r, 0, TAU);
@@ -399,11 +454,81 @@ function drawWindowView(ctx, art, t) {
   ctx.closePath();
   ctx.fill();
   ctx.restore();
-  drawPortholeWeather(ctx, t, win, win.r / sw.r);
+  drawPortholeWeather(ctx, t, win, win.r / sw.r, count);
   ctx.strokeStyle = brass(ctx, win.cx - win.r, win.cy - win.r, win.cx + win.r, win.cy + win.r, 0.55);
   ctx.lineWidth = 26;
   ctx.beginPath();
   ctx.arc(win.cx, win.cy, win.r + 12, 0, TAU);
   ctx.stroke();
-  caption(ctx, 'Across the sound the Skerry light still turns. On the rocks below, the masts of the Merrow.', PANEL.y + PANEL.h - 22);
+  // how long you have watched: one full turn of the light counts its flashes
+  const watched = state.counted ? 1 : Math.min(1, (t - state.closeupAt) / (flashPeriod(count) + 0.2));
+  const ring = { x: 900, y: 520 };
+  ctx.strokeStyle = 'rgba(201,161,77,0.3)';
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.arc(ring.x, ring.y, 22, 0, TAU);
+  ctx.stroke();
+  ctx.strokeStyle = state.counted ? 'rgba(140,230,150,0.95)' : 'rgba(255,214,140,0.9)';
+  ctx.beginPath();
+  ctx.arc(ring.x, ring.y, 22, -Math.PI / 2, -Math.PI / 2 + watched * TAU);
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(230,214,170,0.85)';
+  ctx.font = `600 16px ${FONT.serif}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(state.counted ? `\u00d7${count}` : '\u2026', ring.x, ring.y + 1);
+  caption(
+    ctx,
+    state.counted ? `The far light flashes ${NUMBER_WORDS[count]} times, then rests. The chart would print it Fl(${count}).` : 'A light across the sound flashes in groups, then rests. Watch it go round once and count.',
+    PANEL.y + PANEL.h - 22,
+  );
+}
+
+/** At the drawer lock: the engraved lock plate, and the three keys of the ring to choose from. */
+function drawKeysView(ctx, state, t) {
+  woodPanel(ctx, PANEL.x + 14, PANEL.y + 60, PANEL.w - 28, PANEL.h - 74, '#4b2f18', 18, false);
+  ctx.fillStyle = 'rgba(0,0,0,0.3)';
+  ctx.fillRect(PANEL.x + 14, PANEL.y + 60, PANEL.w - 28, PANEL.h - 74);
+  // the drawer's lock plate, large
+  const plate = { x: 290, y: 190, w: 220, h: 260 };
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,0.6)';
+  ctx.shadowBlur = 18;
+  ctx.shadowOffsetY = 8;
+  ctx.fillStyle = brass(ctx, plate.x, plate.y, plate.x + plate.w, plate.y + plate.h, 0.85);
+  ctx.beginPath();
+  ctx.roundRect(plate.x, plate.y, plate.w, plate.h, 18);
+  ctx.fill();
+  ctx.restore();
+  grain(ctx, plate.x, plate.y, plate.w, plate.h, 41, 0.12);
+  drawEmblem(ctx, state.night.emblem, plate.x + plate.w / 2, plate.y + 82, 92, 'rgba(48,28,8,0.92)');
+  const kx = plate.x + plate.w / 2;
+  const ky = plate.y + 186;
+  ctx.fillStyle = '#0c0703';
+  ctx.beginPath();
+  ctx.arc(kx, ky - 10, 13, 0, TAU);
+  ctx.fill();
+  ctx.fillRect(kx - 6, ky - 6, 12, 40);
+  ctx.fillStyle = 'rgba(230,214,170,0.85)';
+  ctx.font = `italic 15px ${FONT.serif}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('the lock plate', kx, plate.y + plate.h + 26);
+  // the ring and its three keys
+  const flash = state.keys.flash && t - state.keys.flash.at < 0.9 ? state.keys.flash : null;
+  ctx.strokeStyle = brass(ctx, 600, 120, 1000, 160, 0.8);
+  ctx.lineWidth = 7;
+  ctx.beginPath();
+  ctx.ellipse(767, 196, 175, 30, 0, Math.PI * 0.95, Math.PI * 2.05);
+  ctx.stroke();
+  for (let i = 0; i < 3; i++) {
+    const b = keyChoiceBox(i);
+    const hover = inBox(b, state.mouse.x, state.mouse.y) && !state.drawerOpen;
+    const bad = flash && flash.color === 'bad' && flash.emblem === b.emblem;
+    const good = state.drawerOpen && b.emblem === state.night.emblem;
+    const sway = Math.sin(t * 1.4 + i * 1.7) * 0.03;
+    if (hover || bad || good) glow(ctx, b.x + b.w / 2, b.y + 110, 110, bad ? '255,70,50' : good ? '120,240,140' : '255,210,130', 0.25);
+    drawKey(ctx, b.x + 42, b.y + 44, 210, sway, b.emblem);
+  }
+  caption(ctx, state.drawerOpen ? 'The drawer is open.' : 'Click a key to try it in the lock.', PANEL.y + PANEL.h - 22);
 }

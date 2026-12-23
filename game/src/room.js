@@ -4,6 +4,7 @@
 import { BACKDROP, FAR_LIGHT, ROOM, SPOTS, VIEW } from './layout.js';
 import { drawChart, drawChest, drawClock, drawCoat, drawDial, drawDrawer, drawKeypadBox, drawLamp, drawOpenDoor } from './props.js';
 import { glow, seeded } from './paint.js';
+import { flashLevel } from './night.js';
 import { hasItem } from './state.js';
 
 const TAU = Math.PI * 2;
@@ -20,15 +21,15 @@ export function drawRoom(ctx, state, art, t) {
   ctx.rect(0, 0, VIEW.w, ROOM.bottom);
   ctx.clip();
   drawBackdrop(ctx, art);
-  drawPortholeWeather(ctx, t, SPOTS.window);
+  drawPortholeWeather(ctx, t, SPOTS.window, 1, state.night.windowCount);
   if (state.anim.door > 0) drawOpenDoor(ctx, art.backdrop, doorSource(), SPOTS.door, state.anim.door, t);
   drawKeypadBox(ctx, SPOTS.keypad, state.keypad.entry, state.doorOpen, t);
   drawCoat(ctx, SPOTS.coat, state.coatSearched);
-  drawClock(ctx, SPOTS.clock.cx, SPOTS.clock.cy, SPOTS.clock.r);
-  drawChart(ctx, SPOTS.chart.x, SPOTS.chart.y, SPOTS.chart.w, SPOTS.chart.h, { cardLaid: state.cardLaid, title: false });
-  drawDrawer(ctx, SPOTS.drawer, state.anim.drawer);
+  drawClock(ctx, SPOTS.clock.cx, SPOTS.clock.cy, SPOTS.clock.r, 1, state.night.clock);
+  drawChart(ctx, SPOTS.chart.x, SPOTS.chart.y, SPOTS.chart.w, SPOTS.chart.h, { night: state.night, cardAt: state.cardAt, title: false });
+  drawDrawer(ctx, SPOTS.drawer, state.anim.drawer, state.night.emblem);
   drawLamp(ctx, SPOTS.lamp, t);
-  drawChest(ctx, SPOTS.chest, state.anim.chest, state.chestOpen && !hasItem(state, 'card') && !state.cardLaid);
+  drawChest(ctx, SPOTS.chest, state.anim.chest, state.chestOpen && !hasItem(state, 'card') && state.cardAt === null && !state.used.includes('card'));
   drawDial(ctx, SPOTS.dial.cx, SPOTS.dial.cy, SPOTS.dial.r, state.dial.shown, { notch: true });
   drawLight(ctx, state, t);
   drawDust(ctx, t);
@@ -68,8 +69,8 @@ function drawBackdrop(ctx, art) {
   ctx.fill();
 }
 
-/** Fog drifting past the porthole glass, rain running down it, and the far light turning. */
-export function drawPortholeWeather(ctx, t, win, scale = 1) {
+/** Fog drifting past the porthole glass, rain running down it, and the far light flashing its groups. */
+export function drawPortholeWeather(ctx, t, win, scale = 1, flashes = 3) {
   ctx.save();
   ctx.beginPath();
   ctx.arc(win.cx, win.cy, win.r, 0, TAU);
@@ -88,11 +89,18 @@ export function drawPortholeWeather(ctx, t, win, scale = 1) {
     ctx.fillStyle = g;
     ctx.fillRect(fx - fr, fy - fr, fr * 2, fr * 2);
   }
-  // the Skerry light: a slow sweep that brightens every few seconds
+  // the far light: `flashes` quick flashes, then a dark rest, round and round
   const lx = win.cx + (FAR_LIGHT.x - SPOTS.window.cx) * scale;
   const ly = win.cy + (FAR_LIGHT.y - SPOTS.window.cy) * scale;
-  const pulse = Math.pow(Math.max(0, Math.sin(t * 0.9)), 6);
-  glow(ctx, lx, ly, (22 + 60 * pulse) * scale, '255,236,190', 0.25 + 0.55 * pulse);
+  const flash = flashLevel(flashes, t);
+  glow(ctx, lx, ly, 16 * scale, '255,236,190', 0.22);
+  if (flash > 0) {
+    glow(ctx, lx, ly, (30 + 70 * flash) * scale, '255,240,200', 0.85 * flash);
+    ctx.fillStyle = `rgba(255,250,230,${0.9 * flash})`;
+    ctx.beginPath();
+    ctx.arc(lx, ly, 3.2 * scale, 0, TAU);
+    ctx.fill();
+  }
   // rain on the glass
   ctx.strokeStyle = 'rgba(200,220,230,0.16)';
   ctx.lineWidth = 1 * scale;
